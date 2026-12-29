@@ -109,3 +109,4 @@ dialog.search-mode[open]{
 }
 .quick-button small{display:block;margin-top:2px;font-size:12px;font-weight:500}
 .quick-button{min-width:78px;padding-block:7px}
+.search-mode #search-note:empty,.search-mode .amount:empty{display:none}
