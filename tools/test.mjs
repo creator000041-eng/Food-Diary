@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup} from '../core.mjs';
+import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery} from '../core.mjs';
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
 assert.ok(rows.every(r=>validFood(foodFromRow(r))));
@@ -29,5 +29,25 @@ assert.equal(nutrients(matches[0],1,40)[0],140);
 assert.equal(matchBranded([matches[0],{...matches[0],id:'off:test',barcode:'0'+matches[0].barcode}], 'red vines').length,1);
 assert.equal(matchBranded(matches,'041364162829').length,1);
 assert.equal(fromOFF({code:'123',product_name:'Invalid candy',nutriments:{'energy-kcal_100g':1111}}),null);
+
+assert.equal(editDistance('chikcen','chicken',1),1); // swapped letters
+assert.equal(editDistance('bannana','banana',1),1); // insertion
+for(const [typed,expected] of [['peenut butter','peanut butter'],['cherrios','cheerios'],['bannana','banana'],['chikcen breast','chicken breast'],['peanutbutter','peanut butter'],['ice crem','ice cream'],['doritto nacho','doritos nacho']]){
+ const hits=searchLocal(rows,[],typed);assert.ok(hits.length,typed);
+ assert.equal(suggestSearch(typed,hits),expected,typed);
+ assert.ok(hits.slice(0,3).some(f=>scoreName(f.name,expected)>=0),typed);
+ console.log('Typo',typed,'→',expected,'→',hits[0].name);
+}
+assert.equal(suggestSearch('red vens',searchLocal(rows,[],'red vens')),'red vines');
+assert.equal(suggestSearch('redvins',searchLocal(rows,[],'redvins')),'red vines');
+assert.equal(suggestSearch('red wine',searchLocal(rows,[],'red wine')),'red wine');
+assert.equal(canonicalQuery('coke zero'),'coca cola zero sugar');
+assert.equal(needsBrandedLookup(searchLocal(rows,[],'coke zero'),'coke zero'),true);
+assert.equal(needsBrandedLookup(searchLocal(rows,[],'banana'),'banana'),false);
+assert.equal(searchLocal(rows,[],'zzzzqq').length,0);
+assert.equal(searchLocal(rows,[],'041364162829').length,0);
+assert.equal(matchBranded(matches,'red vinees').some(f=>f.id==='usda:2047069'),true);
+assert.equal(matchBranded(matches,'041364162828').length,0); // never correct a barcode
+
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');

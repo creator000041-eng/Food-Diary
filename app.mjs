@@ -1,4 +1,4 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup} from './core.mjs?v=3';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName} from './core.mjs?v=4';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key';
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -48,24 +48,37 @@ function modal(t){title.textContent=t;if(!dialog.open)dialog.showModal();dialog.
 $('#close-modal').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{resetSearchRequest();selected=null;editing=null});
 function recent(){const used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [e.food]}).slice(0,12)}
-function localMatches(){return searchText.trim()?searchLocal(rows,[...state.custom,...state.favorites,...recent()],searchText,55):[]}
-function resetSearchRequest(){clearTimeout(searchTimer);searchEpoch++;onlineBusy=false}
-function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';renderSearch()}
+let matchCache=null,typingTimer=0;
+function localMatches(){
+ if(!searchText.trim())return [];
+ if(matchCache?.q===searchText&&matchCache.rows===rows)return matchCache.results;
+ const results=searchLocal(rows,[...state.custom,...state.favorites,...recent()],searchText,55);matchCache={q:searchText,rows,results};return results;
+}
+function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
+function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
+function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
 function renderSearch(){modal('Add food · '+meal);
- body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
- $('#query').oninput=e=>{searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';updateSearch();
-  // No request per keystroke: query USDA only when the offline library
-  // has no strong match after a pause. Open Food Facts is searched on explicit submit.
-  if(rows.length&&searchText.trim().length>=3&&needsBrandedLookup(localMatches(),searchText)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),1400);
+ body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" maxlength="100" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
+ $('#query').oninput=e=>{
+  searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';matchCache=null;
+  // Let users finish a keystroke before computing approximate matches.
+  const button=$('#online-search');$('#search-results').replaceChildren();button.disabled=searchText.trim().length<2;button.textContent='Search all foods';
+  typingTimer=setTimeout(()=>{
+   updateSearch();
+   const q=resolvedSearch();
+   if(rows.length&&q.length>=3&&needsBrandedLookup(localMatches(),q)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),1250);
+  },100);
  };
- $('#search-form').onsubmit=e=>{e.preventDefault();searchOnline(true)};
+ $('#search-form').onsubmit=e=>{e.preventDefault();clearTimeout(typingTimer);searchOnline(true)};
  $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();
 }
 function updateSearch(){
  const result=$('#search-results'),note=$('#search-note'),btn=$('#online-search');if(!result)return;
  const q=searchText.trim();
  btn.disabled=q.length<2||onlineBusy;btn.textContent=onlineBusy?'Searching…':'Search all foods';
- note.textContent=searchStatus||(q?'Search includes the offline library and online branded products.':'Search '+rows.length.toLocaleString()+' offline foods or look up branded products online.');
+ const corrected=q?resolvedSearch():'';
+ const correction=corrected&&corrected!==q.toLowerCase().trim()?'Showing likely matches for “'+corrected+'”. ':'';
+ note.textContent=correction+(searchStatus||(q?'Exact matches first, then similar spellings. Search all foods checks online brands.':'Search '+rows.length.toLocaleString()+' offline foods or look up branded products online.'));
  result.replaceChildren();
  let list=q?localMatches():[...state.favorites,...recent(),...state.custom].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i).slice(0,12);
  const seen=new Set(list.map(f=>f.id)),products=onlineResults.filter(f=>!seen.has(f.id));
@@ -74,13 +87,16 @@ function updateSearch(){
   if(q){const h=document.createElement('h3');h.className='result-note';h.textContent=label;result.append(h)}
   for(const f of foods){const serving=f.portions.find(p=>/^1 serving\b/i.test(p[0]));result.append(itemRow(f,f.source+(f.barcode?' · UPC '+f.barcode:'')+(serving?' · '+fmt(serving[1],1)+' g/serving':''),serving?fmt(nutrients(f,1,serving[1])[0])+' kcal / serving':fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>{resetSearchRequest();openFood(f,null)}))}
  }
- if(q&&products.length&&needsBrandedLookup(list,q)){section('Branded products',products);section('Other library matches',list)}else{section(q?'Food library':'Recent and saved',list);section('Branded products',products)}
+ const direct=q?list.filter(f=>scoreName(f.name,corrected)>=0):list,similar=q?list.filter(f=>scoreName(f.name,corrected)<0):[];
+ if(q&&products.length&&needsBrandedLookup(list,corrected)){section('Branded products',products);section('Other library matches',direct)}
+ else{section(q?'Food library':'Recent and saved',direct);section('Branded products',products)}
+ section('Similar spellings',similar);
  if(!list.length&&!products.length&&!onlineBusy){const p=document.createElement('p');p.className='empty';p.textContent=q?(searchStatus?'No matching foods displayed. Try another name or check the package label.':'No offline match. Search all foods to find brands.'):'Type a food name to find it.';result.append(p)}
 }
 function apiKey(){try{return localStorage.getItem(KEY_API)||'DEMO_KEY'}catch{return 'DEMO_KEY'}}
-async function lookup(source,q){
+async function lookup(source,q,matchQuery=q){
  const cacheKey=source+':'+q.toLowerCase();
- if(searchCache.has(cacheKey))return searchCache.get(cacheKey);
+ if(searchCache.has(cacheKey))return matchBranded(searchCache.get(cacheKey),matchQuery);
  const now=Date.now();requestTimes[source]=requestTimes[source].filter(t=>now-t<60000);
  if(requestTimes[source].length>=6)throw Error('Search limit reached; try in a minute.');
  requestTimes[source].push(now);
@@ -91,17 +107,27 @@ async function lookup(source,q){
   const r=await fetch(url,{signal:controller.signal,cache:'no-store',headers:source==='off'?{'X-User-Agent':'FoodDiaryPersonal/0.2'}:{}});
   if(!r.ok)throw Error(r.status===429?'Rate limit reached.':'Service unavailable ('+r.status+').');
   const d=await r.json(),list=(source==='fdc'?(d.foods||[]).map(fromFdc):(d.products||[d.product].filter(Boolean)).map(fromOFF)).filter(Boolean);
-  const matches=matchBranded(list,q);if(searchCache.size>=100)searchCache.delete(searchCache.keys().next().value);searchCache.set(cacheKey,matches);return matches;
+  if(searchCache.size>=100)searchCache.delete(searchCache.keys().next().value);searchCache.set(cacheKey,list);return matchBranded(list,matchQuery);
  }finally{clearTimeout(timeout)}
 }
 async function searchOnline(all=true){
  clearTimeout(searchTimer);
- const q=searchText.trim();if(q.length<2||onlineBusy)return;
+ const q=resolvedSearch();if(q.length<2||onlineBusy)return;
  if(!navigator.onLine){searchStatus='You are offline. The saved library still works.';updateSearch();return}
  onlineBusy=true;searchStatus='Looking up branded products…';const epoch=++searchEpoch;updateSearch();
  const sources=all?['fdc','off']:['fdc'],results=new Map(),failed=[];
  await Promise.all(sources.map(async source=>{
-  try{results.set(source,await lookup(source,q))}catch(e){failed.push(source)}
+  try{
+   let found=await lookup(source,q);
+   if(all&&source==='fdc'&&!found.length&&epoch===searchEpoch&&!/\d/.test(q)){
+    // One bounded broader lookup on explicit submit for an unfamiliar
+    // misspelled brand. Re-rank against the full query, never against only
+    // the broadened term.
+    const parts=q.split(' ').filter(w=>w.length>=4).sort((a,b)=>b.length-a.length);
+    if(parts.length>1)found=await lookup(source,parts[0],q);
+   }
+   results.set(source,found)
+  }catch(e){failed.push(source)}
   if(epoch!==searchEpoch)return;
   onlineResults=matchBranded([...(results.get('fdc')||[]),...(results.get('off')||[])],q);updateSearch();
  }));

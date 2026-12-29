@@ -1,4 +1,4 @@
-# Food Diary — v0.2
+# Food Diary — v0.3
 
 A mobile-first, local-only food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
@@ -12,6 +12,12 @@ app itself. No default calorie targets, ads, analytics or paid AI.
   Online products are filtered for relevant terms or UPC and deduplicated by UPC;
   USDA records take precedence when the same UPC appears in both sources.
   Implausible energy values above 900 kcal/100 g are excluded.
+- Typo-tolerant lookup uses bounded edit distance (including adjacent
+  transpositions), missing spaces, plural matching and aliases. Exact
+  local results precede similar spellings. Common brand spelling hints
+  and high-confidence corrections from the offline library guide online
+  queries; the UI discloses a changed query. Barcodes remain exact.
+  The app never generates nutrition records or automatically logs a match.
 - Log by weight or a measured USDA portion; edit, remove, mark favorites,
   add custom food by label, see daily history, copy the prior day's foods.
 - Backup and restore JSON. Do not clear browser/app data without a backup.
@@ -63,3 +69,5 @@ search returned 50 valid product results. Device-specific Safari and offline
 installation are not yet verified.
 
 Red Vines regression fixture: USDA branded search (Dec 29, 2026) returned original red twists, black licorice, mini twists, grape twists and other records. FDA-style label data in USDA record 2047069 reports 350 kcal/100 g and a 40 g (4 twists) serving, or 140 kcal. Verify the actual package. Open Food Facts also returned results, including an implausible 1111 kcal/100 g record now excluded.
+
+Fuzzy regression tests use real bundled foods and USDA Red Vines fixture, including peenut butter, cherrios, bannana, chikcen breast, peanutbutter, ice crem, doritto nacho, red vens, redvins, and coke zero. Unknown strings and one-digit barcode mismatches do not become arbitrary selections.

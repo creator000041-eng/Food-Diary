@@ -17,45 +17,141 @@ export function validateState(s){if(!s||s.version!==1||!Array.isArray(s.entries)
 export const blank=()=>({version:1,entries:[],favorites:[],custom:[]});
 export function normalize(s){return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
 const stem=w=>w.length>4&&w.endsWith('ies')?w.slice(0,-3)+'y':w.length>4&&w.endsWith('oes')?w.slice(0,-2):w.length>3&&w.endsWith('s')&&!w.endsWith('ss')?w.slice(0,-1):w;
-export function scoreName(name,q){
- const n=normalize(name),terms=normalize(q).split(' ').filter(Boolean).map(stem),words=n.split(' ').map(stem);
+const aliases=new Map([
+ ['coke zero','coca cola zero sugar'],['coke zero sugar','coca cola zero sugar'],['coke','coca cola'],['diet coke','diet coca cola'],
+ ['pb','peanut butter'],['pb and j','peanut butter and jelly'],['mac n cheese','macaroni and cheese'],['mac and cheese','macaroni and cheese'],
+ ['icecream','ice cream'],['peanutbutter','peanut butter'],['choc milk','chocolate milk'],['oj','orange juice'],['bbq','barbecue'],
+ ['redvines','red vines'],['cheezit','cheez it'],['cheezits','cheez it'],['drpepper','dr pepper'],['mountaindew','mountain dew']
+]);
+export const canonicalQuery=q=>{const n=normalize(q);return aliases.get(n)||n};
+// Optimal string alignment: insertion, omission, substitution or a swapped
+// adjacent letter. Small bounds keep short and numeric queries precise.
+export function editDistance(a,b,max=2){
+ if(a===b)return 0;if(Math.abs(a.length-b.length)>max)return max+1;
+ let older=null,prev=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){const cur=[i];let low=i;
+  for(let j=1;j<=b.length;j++){let v=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
+   if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])v=Math.min(v,older[j-2]+1);
+   cur.push(v);low=Math.min(low,v);
+  }if(low>max)return max+1;older=prev;prev=cur;
+ }return Math.min(max+1,prev[b.length]);
+}
+const bound=w=>w.length>=7?2:w.length>=4?1:0;
+const prepareName=name=>{const n=normalize(name),raw=n.split(' '),words=raw.map(stem);return {n,raw,words,nw:words.join(' '),head:normalize(name.split(',')[0]).split(' ').map(stem).join(' ')}};
+const prepareQuery=query=>{const terms=query.split(' ').filter(Boolean).map(stem);return {terms,phrase:terms.join(' ')}};
+function exactPrepared(info,q){
+ const {words,nw,head}=info,{terms,phrase}=q;
  if(!terms.length||terms.some(t=>!words.some(w=>w===t||w.startsWith(t))))return -1;
- const phrase=terms.join(' '),nw=words.join(' '),head=normalize(name.split(',')[0]).split(' ').map(stem).join(' ');
  let score=terms.reduce((a,t)=>a+(words.includes(t)?20:7),0);
  if(nw===phrase)score+=75;
  if(head===phrase)score+=48;else if(head.startsWith(phrase+' '))score+=12;else if(head===terms.at(-1))score+=24;
  if(nw.startsWith(phrase+' '))score+=15;
  if(nw.includes(phrase))score+=6;
- // Surface the ordinary food ahead of specialty derivatives unless the
- // search explicitly asks for them. Never merge raw and cooked records.
  for(const w of ['flour','chip','candy','tube','powder','dried','dehydrated','babyfood','infant','dessert','extract','imitation','oil','starch','crumb','syrup','cracker','cookie'])if(words.includes(w)&&!terms.includes(w))score-=72;
  if(words.includes('plain')&&!terms.includes('plain'))score+=8;
  if(words.includes('raw')&&!terms.includes('raw'))score+=3;
  if(words.includes('cooked')&&!terms.includes('cooked'))score+=5;
- score-=Math.min(20,Math.max(0,words.length-terms.length)*.7);
- return score;
+ return Math.max(1,score-Math.min(20,Math.max(0,words.length-terms.length)*.7));
 }
-export function searchLocal(rows,extras,q,limit=60){if(!normalize(q))return [];const hits=[];for(const f of extras){const score=scoreName(f.name,q);if(score>=0)hits.push([score+5,f])}for(const r of rows){const score=scoreName(r[1],q);if(score>=0)hits.push([score+(r[2]==='Survey Foods'?2:0),r])}hits.sort((a,b)=>b[0]-a[0]||String(a[1][1]??a[1].name).localeCompare(String(b[1][1]??b[1].name)));const seen=new Set();return hits.flatMap(([_,r])=>{const f=Array.isArray(r)?foodFromRow(r):r;const key=normalize(f.name)+'|'+f.n.join(',');if(seen.has(key))return [];seen.add(key);return [f]}).slice(0,limit)}
+const exactScore=(name,query)=>exactPrepared(prepareName(name),prepareQuery(query));
+export function scoreName(name,q){return exactScore(name,canonicalQuery(q))}
+function typoMatcher(query){
+ const tokens=query.split(' ').filter(Boolean),compact=query.replace(/ /g,''),memo=tokens.map(()=>new Map());
+ if(!tokens.length||tokens.length>10||query.length>100||/\d/.test(query))return ()=>null;
+ const matchWord=(t,w,i)=>{
+  const m=memo[i];if(m.has(w))return m.get(w);
+  const ts=stem(t),ws=stem(w),max=bound(t);
+  const d=ws===ts?0:ws.startsWith(ts)?0.4:max?Math.min(editDistance(t,w,max),editDistance(ts,ws,max)):99;
+  const out=d<=max||d===0.4?d:99;m.set(w,out);return out;
+ };
+ return name=>{
+  const info=typeof name==='string'?prepareName(name):name,n=info.n;if(compact.length>=6&&n.replace(/ /g,'').includes(compact)){
+   // Favor a spacing-only match near the start or in the leading food name.
+   return {score:120+(n.replace(/ /g,'').startsWith(compact)?25:0)-n.length/100,corrected:query};
+  }
+  const words=info.raw,used=new Set(),corrected=[];let total=0,prefix=0;
+  for(let i=0;i<tokens.length;i++){let best=99,idx=-1;
+   for(let j=0;j<words.length;j++){if(used.has(j))continue;const d=matchWord(tokens[i],words[j],i);if(d<best){best=d;idx=j;if(d===0)break}}
+   if(idx<0||best>=99)return null;used.add(idx);total+=best;corrected.push(best>=1?words[idx]:tokens[i]);if(best===0.4)prefix++;
+  }
+  if(total<1||total>Math.max(1,Math.min(3,tokens.length+0.5)))return null;
+  const fixed=corrected.join(' '),relevance=exactPrepared(info,prepareQuery(fixed));
+  return {score:90-total*25-prefix*10+Math.min(140,Math.max(0,relevance))*.5-Math.max(0,words.length-tokens.length)*.3,corrected:fixed};
+ };
+}
+const foodName=r=>Array.isArray(r)?r[1]:r.name;
+const foodKey=f=>normalize(f.name)+'|'+f.n.join(',');
+const rowIndexes=new WeakMap();
+function indexed(rows){let idx=rowIndexes.get(rows);if(!idx){idx=rows.map(r=>[r,prepareName(r[1]),r[2]==='Survey Foods'?2:0]);rowIndexes.set(rows,idx)}return idx}
+export function searchLocal(rows,extras,q,limit=60){
+ let query=canonicalQuery(q);if(!query)return [];
+ const records=[...extras.map(f=>[f,prepareName(f.name),5]),...indexed(rows)];
+ function getExact(q){const prepared=prepareQuery(q),found=[];for(const [r,info,bonus] of records){const score=exactPrepared(info,prepared);if(score>=0)found.push([score+bonus,r])}return found}
+ let exact=getExact(query);
+ if(!exact.some(([score])=>score>=45)){const suggestion=brandSuggestion(query);if(suggestion!==query){const corrected=getExact(suggestion);if(corrected.length){query=suggestion;exact=corrected}}}
+ const near=[],fuzzy=typoMatcher(query);
+ // Exact terms remain first; only broaden a short/weak result list.
+ if(exact.length<Math.min(15,limit)||!exact.some(([score])=>score>=45)){
+  const ids=new Set(exact.map(x=>x[1]));
+  if(query.length>=4)for(const [r,info,bonus] of records){if(ids.has(r))continue;const m=fuzzy(info);if(m)near.push([m.score+bonus,r])}
+ }
+ const order=(a,b)=>b[0]-a[0]||foodName(a[1]).localeCompare(foodName(b[1]));
+ exact.sort(order);near.sort(order);const seen=new Set(),out=[];
+ for(const [_,r] of [...exact,...near]){const f=Array.isArray(r)?foodFromRow(r):r,key=foodKey(f);if(seen.has(key))continue;seen.add(key);out.push(f);if(out.length>=limit)break}
+ return out;
+}
+// A small spelling vocabulary of common brand search terms, not nutrition
+// records. The actual branded products and nutrients always come from USDA/OFF.
+const brandTerms=['red vines','cheerios','doritos','cheetos','cheez it','coca cola','pepsi','gatorade','snickers','kit kat','twix','oreo','reeses','skittles','hersheys','lays','pringles','takis','nutella','kraft','heinz','kelloggs','nature valley','clif bar','quest bar','chobani','fage','fairlife','yoplait','silk','oikos','quaker','jimmy dean','trader joes','dr pepper','mountain dew','goldfish','ritz'];
+function brandSuggestion(n){
+ if(!n||/\d/.test(n))return n;const words=n.split(' ');let best=null;
+ for(const brand of brandTerms){const terms=brand.split(' ');if(words.length<terms.length){if(words.length===1&&n.length>=6&&editDistance(n,brand.replace(/ /g,''),1)<=1&&(!best||best.d>1))best={d:1,q:brand};continue;}
+  const part=words.slice(0,terms.length),a=part.join(' '),b=brand;
+  if(a===b)return n;
+  const max=a.length>=7?2:a.length>=4?1:0;if(!max)continue;
+  const d=editDistance(a,b,max);
+  // Require a complete/shared token in multi-word phrases, or a similar
+  // prefix for a single brand word. Avoid guessing very short brands.
+  const compatible=terms.length>1?terms.some((w,i)=>w===part[i]):part[0].length>=5&&part[0][0]===terms[0][0];
+  if(d<=max&&compatible&&(!best||d<best.d))best={d,q:[brand,...words.slice(terms.length)].join(' ')};
+ }
+ return best?.q||n;
+}
+export function suggestSearch(q,local=[]){
+ const n=normalize(q),canonical=canonicalQuery(q);
+ if(canonical!==n)return canonical;
+ if(!n||/\d/.test(n)||local.some(f=>scoreName(f.name,n)>=45))return n;
+ const hint=brandSuggestion(n);if(hint!==n)return hint;
+ // Data-driven spelling correction from a high-confidence local match.
+ const fuzzy=typoMatcher(n),votes=new Map();
+ for(const f of local.slice(0,8)){const m=fuzzy(f.name);if(!m||m.corrected===n||m.score<55)continue;votes.set(m.corrected,(votes.get(m.corrected)||0)+1)}
+ const rank=[...votes].sort((a,b)=>b[1]-a[1]);return rank.length&&rank[0][1]>=2&&rank[0][1]>(rank[1]?.[1]||0)?rank[0][0]:n;
+}
 export function fromFdc(r){const ns=new Map();const ordered=(r.foodNutrients??[]).slice().sort((a,b)=>Number(/per 100/i.test(b.derivationDescription||''))-Number(/per 100/i.test(a.derivationDescription||'')));for(const n of ordered)if(Number.isFinite(n.value)&&!ns.has(n.nutrientId))ns.set(n.nutrientId,n.value);const energy=ns.get(1008)??ns.get(2048)??ns.get(2047);if(!finite(energy)||!r.description)return null;const p=r.servingSizeUnit?.toLowerCase()==='g'&&finite(r.servingSize)&&r.servingSize>0?[[r.householdServingFullText?'1 serving ('+clean(r.householdServingFullText).slice(0,130)+')':'1 serving',r.servingSize]]:[];const f={id:'usda:'+r.fdcId,name:r.description,brand:clean(r.brandName||r.brandOwner),source:clean(r.brandOwner||r.brandName)?'USDA · '+clean(r.brandOwner||r.brandName).slice(0,85):'USDA · Branded',barcode:typeof r.gtinUpc==='string'?clean(r.gtinUpc).slice(0,32):undefined,basis:'100g',n:[energy,ns.get(1003)??null,ns.get(1005)??null,ns.get(1004)??null],portions:p,url:'https://fdc.nal.usda.gov/food-details/'+r.fdcId+'/nutrients'};return validFood(f)?f:null}
 export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;let kcal=num(ns['energy-kcal_100g']);if(kcal===null&&num(ns.energy_100g)!==null)kcal=num(ns.energy_100g)/4.184;if(kcal===null||kcal>900||!r.product_name||!r.code)return null;const weight=num(r.serving_quantity),p=weight&&r.serving_quantity_unit?.toLowerCase()==='g'?[[r.serving_size?'1 serving ('+clean(r.serving_size).slice(0,130)+')':'1 serving',weight]]:[];const f={id:'off:'+r.code,name:clean(r.product_name)+(r.brands?' · '+clean(r.brands).slice(0,120):''),source:'Open Food Facts',barcode:String(r.code).slice(0,32),basis:'100g',n:[kcal,num(ns.proteins_100g),num(ns.carbohydrates_100g),num(ns.fat_100g)],portions:p,url:'https://world.openfoodfacts.org/product/'+encodeURIComponent(r.code)};return validFood(f)?f:null}
 
 // Match the name or brand, not unrelated single-term hits from a remote API.
 // Prefer USDA entries when both catalogs identify the same UPC; never merge nutrients.
 export function matchBranded(foods,q){
- const query=normalize(q),terms=query.split(' ').filter(Boolean).map(stem);
+ const query=canonicalQuery(q),terms=query.split(' ').filter(Boolean).map(stem);
  if(!terms.length)return [];
  const barcodeKey=s=>String(s||'').replace(/^0+/,'');
- const barcode=/^\d{8,14}$/.test(query),seen=new Set();
+ const barcode=/^\d{8,14}$/.test(query),seen=new Set(),fuzzy=typoMatcher(query);
  const fields=f=>[f.name,f.brand||'',f.source].map(normalize);
- const text=f=>fields(f).join(' ');
  const phrase=f=>fields(f).some(n=>(' '+n.split(' ').map(stem).join(' ')+' ').includes(' '+terms.join(' ')+' ')||n.replace(/ /g,'').includes(query.replace(/ /g,'')));
- const hits=foods.filter(validFood).filter(f=>f.basis!=='100g'||f.n[0]<=900).filter(f=>{
+ const candidates=foods.filter(validFood).filter(f=>f.basis!=='100g'||f.n[0]<=900);
+ const hits=candidates.filter(f=>{
   if(barcode)return barcodeKey(f.barcode)===barcodeKey(query);
-  const words=text(f).split(' ').map(stem);
+  const words=fields(f).join(' ').split(' ').map(stem);
   return terms.every(t=>words.some(w=>w===t||w.startsWith(t)))||phrase(f);
  });
  const exact=(!barcode&&terms.length>1)?hits.filter(phrase):[];
- return (exact.length?exact:hits).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
+ const near=!barcode&&!hits.length?candidates.map(f=>[f,Math.max(-1,...fields(f).map(n=>fuzzy(n)?.score??-1))]).filter(x=>x[1]>=0).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[];
+ return (exact.length?exact:hits.length?hits:near).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
 }
 
-export function needsBrandedLookup(local,q){return !local.some(f=>scoreName(f.name,q)>=45)}
+export function needsBrandedLookup(local,q){
+ const query=canonicalQuery(q);
+ if(brandTerms.some(b=>query===b||query.startsWith(b+' ')))return true;
+ return !local.some(f=>scoreName(f.name,q)>=45);
+}
