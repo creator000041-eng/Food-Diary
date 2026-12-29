@@ -38,6 +38,7 @@ for(const [typed,expected] of [['peenut butter','peanut butter'],['cherrios','ch
  assert.ok(hits.slice(0,3).some(f=>scoreName(f.name,expected)>=0),typed);
  console.log('Typo',typed,'→',expected,'→',hits[0].name);
 }
+assert.equal(suggestSearch('red vines',searchLocal(rows,[],'red vines')),'red vines');
 assert.equal(suggestSearch('red vens',searchLocal(rows,[],'red vens')),'red vines');
 assert.equal(suggestSearch('redvins',searchLocal(rows,[],'redvins')),'red vines');
 assert.equal(suggestSearch('red wine',searchLocal(rows,[],'red wine')),'red wine');

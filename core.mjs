@@ -141,6 +141,8 @@ function brandSuggestion(n){
 export function suggestSearch(q,local=[]){
  const n=normalize(q),canonical=canonicalQuery(q);
  if(canonical!==n)return canonical;
+ // Never autocorrect a correctly spelled known brand to an unrelated food.
+ if(brandTerms.some(b=>n===b||n.startsWith(b+' ')))return n;
  if(!n||/\d/.test(n)||local.some(f=>scoreName(f.name,n)>=45))return n;
  const hint=brandSuggestion(n);if(hint!==n)return hint;
  // Data-driven spelling correction from a high-confidence local match.
