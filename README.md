@@ -1,19 +1,21 @@
-# Food Diary — v0.1
+# Food Diary — v0.2
 
 A mobile-first, local-only food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
 app itself. No default calorie targets, ads, analytics or paid AI.
 
 ## Use
-- Search 13,588 offline USDA foods, or explicitly search USDA branded foods
-  online (limited public demo key; optional personal free key stored on device).
-- An optional Open Food Facts search supports typed barcode or brand names.
-  Open Food Facts was unavailable (HTTP 503) during our direct network check;
-  the app reports failures and provides the offline/USDA alternatives.
+- One search field for 13,588 offline USDA foods and branded foods.
+  Local matches appear immediately. No close offline match triggers a debounced
+  USDA lookup; Search all foods also checks Open Food Facts, including barcodes.
+  USDA uses a limited public demo key or an optional free personal key.
+  Online products are filtered for relevant terms or UPC and deduplicated by UPC;
+  USDA records take precedence when the same UPC appears in both sources.
+  Implausible energy values above 900 kcal/100 g are excluded.
 - Log by weight or a measured USDA portion; edit, remove, mark favorites,
   add custom food by label, see daily history, copy the prior day's foods.
 - Backup and restore JSON. Do not clear browser/app data without a backup.
-  No device sync yet. The app sends only explicit food queries to food sources
+  No device sync yet. The app sends only food search queries to food sources
   (and the USDA key to USDA). Logs, custom foods and favorites stay local.
 - No promise of exact coverage for every product. Compare the record with
   the nutrition label. Unknown macros are not assumed zero.
@@ -29,7 +31,7 @@ Public domain (CC0); releases SR Legacy 2018-04, FNDDS 2021–2023 (2024-10-31),
 and Foundation Foods (2026-10-29). The compact index includes records with
 complete calories/protein/carbohydrate/fat and measured gram portions where
 reported. Values are stored per 100 g. Source FDC IDs and detail links are
-retained. The optional live Open Food Facts products are attributed to Open
+retained. Live Open Food Facts products are attributed to Open
 Food Facts (ODbL) individually; the bundled offline data is USDA only.
 No paid datasets were copied.
 
@@ -59,3 +61,5 @@ reloaded and saw the entry persisted, edited to 2 portions (210 kcal),
 removed test entry to restore empty diary. Live "cheerios" USDA branded
 search returned 50 valid product results. Device-specific Safari and offline
 installation are not yet verified.
+
+Red Vines regression fixture: USDA branded search (Dec 29, 2026) returned original red twists, black licorice, mini twists, grape twists and other records. FDA-style label data in USDA record 2047069 reports 350 kcal/100 g and a 40 g (4 twists) serving, or 140 kcal. Verify the actual package. Open Food Facts also returned results, including an implausible 1111 kcal/100 g record now excluded.

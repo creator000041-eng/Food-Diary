@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay} from '../core.mjs';
+import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup} from '../core.mjs';
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
 assert.ok(rows.every(r=>validFood(foodFromRow(r))));
@@ -18,5 +18,16 @@ for(const q of ['banana','chicken breast','peanut butter','yogurt','white rice',
 const sample=JSON.parse(fs.readFileSync('tools/usda-branded-fixture.json','utf8'));const fdc=fromFdc(sample);assert.ok(validFood(fdc));assert.equal(fdc.n[0],359);assert.equal(fdc.n[1],12.8);
 assert.equal(fromOFF({code:'123456789',product_name:'Test label',nutriments:{'energy-kcal_100g':200,proteins_100g:5,carbohydrates_100g:25,fat_100g:7}}).n[0],200);
 assert.equal(fromOFF({code:'123',product_name:'No nutrition',nutriments:{}}),null);
+assert.equal(needsBrandedLookup(searchLocal(rows,[],'red vines'),'red vines'),true);
+assert.equal(needsBrandedLookup(searchLocal(rows,[],'banana'),'banana'),false);
+const redVines=JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json','utf8')).map(fromFdc);
+const matches=matchBranded(redVines,'red vines');
+assert.equal(matches.length,4);
+assert.equal(matches[0].id,'usda:2047069');
+assert.equal(matches[0].portions[0][0],'1 serving (4 TWISTS)');
+assert.equal(nutrients(matches[0],1,40)[0],140);
+assert.equal(matchBranded([matches[0],{...matches[0],id:'off:test',barcode:'0'+matches[0].barcode}], 'red vines').length,1);
+assert.equal(matchBranded(matches,'041364162829').length,1);
+assert.equal(fromOFF({code:'123',product_name:'Invalid candy',nutriments:{'energy-kcal_100g':1111}}),null);
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');

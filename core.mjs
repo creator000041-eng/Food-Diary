@@ -36,5 +36,26 @@ export function scoreName(name,q){
  return score;
 }
 export function searchLocal(rows,extras,q,limit=60){if(!normalize(q))return [];const hits=[];for(const f of extras){const score=scoreName(f.name,q);if(score>=0)hits.push([score+5,f])}for(const r of rows){const score=scoreName(r[1],q);if(score>=0)hits.push([score+(r[2]==='Survey Foods'?2:0),r])}hits.sort((a,b)=>b[0]-a[0]||String(a[1][1]??a[1].name).localeCompare(String(b[1][1]??b[1].name)));const seen=new Set();return hits.flatMap(([_,r])=>{const f=Array.isArray(r)?foodFromRow(r):r;const key=normalize(f.name)+'|'+f.n.join(',');if(seen.has(key))return [];seen.add(key);return [f]}).slice(0,limit)}
-export function fromFdc(r){const ns=new Map();const ordered=(r.foodNutrients??[]).slice().sort((a,b)=>Number(/per 100/i.test(b.derivationDescription||''))-Number(/per 100/i.test(a.derivationDescription||'')));for(const n of ordered)if(Number.isFinite(n.value)&&!ns.has(n.nutrientId))ns.set(n.nutrientId,n.value);const energy=ns.get(1008)??ns.get(2048)??ns.get(2047);if(!finite(energy)||!r.description)return null;const p=r.servingSizeUnit?.toLowerCase()==='g'&&finite(r.servingSize)&&r.servingSize>0?[[clean(r.householdServingFullText||'1 serving').slice(0,150),r.servingSize]]:[];const f={id:'usda:'+r.fdcId,name:r.description,source:clean(r.brandOwner||r.brandName)?'USDA · '+clean(r.brandOwner||r.brandName).slice(0,85):'USDA · Branded',barcode:typeof r.gtinUpc==='string'?clean(r.gtinUpc).slice(0,32):undefined,basis:'100g',n:[energy,ns.get(1003)??null,ns.get(1005)??null,ns.get(1004)??null],portions:p,url:'https://fdc.nal.usda.gov/food-details/'+r.fdcId+'/nutrients'};return validFood(f)?f:null}
-export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;let kcal=num(ns['energy-kcal_100g']);if(kcal===null&&num(ns.energy_100g)!==null)kcal=num(ns.energy_100g)/4.184;if(kcal===null||!r.product_name||!r.code)return null;const weight=num(r.serving_quantity),p=weight&&r.serving_quantity_unit?.toLowerCase()==='g'?[[clean(r.serving_size||'1 serving').slice(0,150),weight]]:[];const f={id:'off:'+r.code,name:clean(r.product_name)+(r.brands?' · '+clean(r.brands).slice(0,120):''),source:'Open Food Facts',barcode:String(r.code).slice(0,32),basis:'100g',n:[kcal,num(ns.proteins_100g),num(ns.carbohydrates_100g),num(ns.fat_100g)],portions:p,url:'https://world.openfoodfacts.org/product/'+encodeURIComponent(r.code)};return validFood(f)?f:null}
+export function fromFdc(r){const ns=new Map();const ordered=(r.foodNutrients??[]).slice().sort((a,b)=>Number(/per 100/i.test(b.derivationDescription||''))-Number(/per 100/i.test(a.derivationDescription||'')));for(const n of ordered)if(Number.isFinite(n.value)&&!ns.has(n.nutrientId))ns.set(n.nutrientId,n.value);const energy=ns.get(1008)??ns.get(2048)??ns.get(2047);if(!finite(energy)||!r.description)return null;const p=r.servingSizeUnit?.toLowerCase()==='g'&&finite(r.servingSize)&&r.servingSize>0?[[r.householdServingFullText?'1 serving ('+clean(r.householdServingFullText).slice(0,130)+')':'1 serving',r.servingSize]]:[];const f={id:'usda:'+r.fdcId,name:r.description,brand:clean(r.brandName||r.brandOwner),source:clean(r.brandOwner||r.brandName)?'USDA · '+clean(r.brandOwner||r.brandName).slice(0,85):'USDA · Branded',barcode:typeof r.gtinUpc==='string'?clean(r.gtinUpc).slice(0,32):undefined,basis:'100g',n:[energy,ns.get(1003)??null,ns.get(1005)??null,ns.get(1004)??null],portions:p,url:'https://fdc.nal.usda.gov/food-details/'+r.fdcId+'/nutrients'};return validFood(f)?f:null}
+export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;let kcal=num(ns['energy-kcal_100g']);if(kcal===null&&num(ns.energy_100g)!==null)kcal=num(ns.energy_100g)/4.184;if(kcal===null||kcal>900||!r.product_name||!r.code)return null;const weight=num(r.serving_quantity),p=weight&&r.serving_quantity_unit?.toLowerCase()==='g'?[[r.serving_size?'1 serving ('+clean(r.serving_size).slice(0,130)+')':'1 serving',weight]]:[];const f={id:'off:'+r.code,name:clean(r.product_name)+(r.brands?' · '+clean(r.brands).slice(0,120):''),source:'Open Food Facts',barcode:String(r.code).slice(0,32),basis:'100g',n:[kcal,num(ns.proteins_100g),num(ns.carbohydrates_100g),num(ns.fat_100g)],portions:p,url:'https://world.openfoodfacts.org/product/'+encodeURIComponent(r.code)};return validFood(f)?f:null}
+
+// Match the name or brand, not unrelated single-term hits from a remote API.
+// Prefer USDA entries when both catalogs identify the same UPC; never merge nutrients.
+export function matchBranded(foods,q){
+ const query=normalize(q),terms=query.split(' ').filter(Boolean).map(stem);
+ if(!terms.length)return [];
+ const barcodeKey=s=>String(s||'').replace(/^0+/,'');
+ const barcode=/^\d{8,14}$/.test(query),seen=new Set();
+ const fields=f=>[f.name,f.brand||'',f.source].map(normalize);
+ const text=f=>fields(f).join(' ');
+ const phrase=f=>fields(f).some(n=>(' '+n.split(' ').map(stem).join(' ')+' ').includes(' '+terms.join(' ')+' ')||n.replace(/ /g,'').includes(query.replace(/ /g,'')));
+ const hits=foods.filter(validFood).filter(f=>f.basis!=='100g'||f.n[0]<=900).filter(f=>{
+  if(barcode)return barcodeKey(f.barcode)===barcodeKey(query);
+  const words=text(f).split(' ').map(stem);
+  return terms.every(t=>words.some(w=>w===t||w.startsWith(t)))||phrase(f);
+ });
+ const exact=(!barcode&&terms.length>1)?hits.filter(phrase):[];
+ return (exact.length?exact:hits).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
+}
+
+export function needsBrandedLookup(local,q){return !local.some(f=>scoreName(f.name,q)>=45)}

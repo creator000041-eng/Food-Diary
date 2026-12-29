@@ -1,8 +1,8 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF} from './core.mjs';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup} from './core.mjs';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key';
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-let state=blank(),rows=[],tab='diary',date=today(),meal=MEALS[0],selected=null,editing=null,searchMode='local',searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes=[],onlineBusy=false;
+let state=blank(),rows=[],tab='diary',date=today(),meal=MEALS[0],selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
 const fmt=(n,d=0)=>n===null?'—':new Intl.NumberFormat(undefined,{maximumFractionDigits:d}).format(n), escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function warning(msg){const w=$('#storage-warning');w.hidden=false;w.textContent=msg}
 try{let raw=localStorage.getItem(KEY);if(raw)state=validateState(JSON.parse(raw))}catch(e){saveOK=false;warning('Stored diary could not be opened. Export any existing data before resetting. New edits are not being saved.')}
@@ -46,38 +46,69 @@ function renderFoods(){
 }
 function modal(t){title.textContent=t;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
 $('#close-modal').onclick=()=>dialog.close();
-dialog.addEventListener('close',()=>{searchEpoch++;onlineBusy=false;selected=null;editing=null});
+dialog.addEventListener('close',()=>{resetSearchRequest();selected=null;editing=null});
 function recent(){const used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [e.food]}).slice(0,12)}
-function openSearch(m=meal){meal=m;selected=null;editing=null;searchMode='local';searchText='';onlineResults=[];renderSearch()}
+function localMatches(){return searchText.trim()?searchLocal(rows,[...state.custom,...state.favorites,...recent()],searchText,55):[]}
+function resetSearchRequest(){clearTimeout(searchTimer);searchEpoch++;onlineBusy=false}
+function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';renderSearch()}
 function renderSearch(){modal('Add food · '+meal);
- body.innerHTML='<form id="search-form"><label class="form-field"><span>Search foods</span><input autocomplete="off" id="query" type="search" placeholder="Banana, chicken, cereal…" value="'+escape(searchText)+'"></label><div class="filter" id="filters"><button type="button" data-mode="local">USDA library</button><button type="button" data-mode="fdc">Branded USDA</button><button type="button" data-mode="off">Packaged / barcode</button></div><button type="submit" class="primary wide" id="online-search" hidden>Search online</button></form><div id="search-note" class="result-note"></div><div id="search-results" class="search-results"></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
- document.querySelectorAll('#filters button').forEach(b=>{b.classList.toggle('active',b.dataset.mode===searchMode);b.onclick=()=>{searchEpoch++;onlineBusy=false;searchMode=b.dataset.mode;onlineResults=[];renderSearch()}});
- $('#query').oninput=e=>{searchText=e.target.value;searchEpoch++;onlineBusy=false;onlineResults=[];updateSearch()};
- $('#search-form').onsubmit=e=>{e.preventDefault();if(searchMode!=='local')searchOnline()};
- $('#new-custom').onclick=()=>openCustom();updateSearch();
+ body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
+ $('#query').oninput=e=>{searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';updateSearch();
+  // No request per keystroke: query USDA only when the offline library
+  // has no strong match after a pause. Open Food Facts is searched on explicit submit.
+  if(rows.length&&searchText.trim().length>=3&&needsBrandedLookup(localMatches(),searchText)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),1400);
+ };
+ $('#search-form').onsubmit=e=>{e.preventDefault();searchOnline(true)};
+ $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();
 }
-function updateSearch(message=''){
- const online=searchMode!=='local',result=$('#search-results'),note=$('#search-note'),btn=$('#online-search');if(!result)return;btn.hidden=!online;btn.disabled=onlineBusy;note.textContent=message||(online?(searchMode==='fdc'?'Search the USDA branded catalog. A shared demo key has limited requests; add your own free key in Settings if needed.':'Open Food Facts search or enter a full barcode. Labels can be incomplete; check the package.'):'Search '+rows.length.toLocaleString()+' offline USDA foods. Values are estimates; choose the exact preparation.');
- result.replaceChildren();let list;
- if(online)list=onlineResults;
- else if(searchText.trim())list=searchLocal(rows,[...state.custom,...state.favorites,...recent()],searchText,55);
- else{const f=[...state.favorites,...recent(),...state.custom],seen=new Set();list=f.filter(x=>!seen.has(x.id)&&seen.add(x.id)).slice(0,12);if(!list.length){const p=document.createElement('p');p.className='empty';p.textContent='Type a food name to find it in the library.';result.append(p);return}}
- if(!list.length&&(!online||message)){const p=document.createElement('p');p.className='empty';p.textContent=online?message||'Search to find products.':'No matching food. Try fewer words or create a custom food.';result.append(p)}
- for(const f of list)result.append(itemRow(f,f.source+(f.barcode?' · UPC '+f.barcode:'')+(f.portions.length&&f.barcode?' · '+fmt(f.portions[0][1],1)+' g/serving':''),fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>openFood(f,null)));
+function updateSearch(){
+ const result=$('#search-results'),note=$('#search-note'),btn=$('#online-search');if(!result)return;
+ const q=searchText.trim();
+ btn.disabled=q.length<2||onlineBusy;btn.textContent=onlineBusy?'Searching…':'Search all foods';
+ note.textContent=searchStatus||(q?'Search includes the offline library and online branded products.':'Search '+rows.length.toLocaleString()+' offline foods or look up branded products online.');
+ result.replaceChildren();
+ let list=q?localMatches():[...state.favorites,...recent(),...state.custom].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i).slice(0,12);
+ const seen=new Set(list.map(f=>f.id)),products=onlineResults.filter(f=>!seen.has(f.id));
+ function section(label,foods){
+  if(!foods.length)return;
+  if(q){const h=document.createElement('h3');h.className='result-note';h.textContent=label;result.append(h)}
+  for(const f of foods){const serving=f.portions.find(p=>/^1 serving\b/i.test(p[0]));result.append(itemRow(f,f.source+(f.barcode?' · UPC '+f.barcode:'')+(serving?' · '+fmt(serving[1],1)+' g/serving':''),serving?fmt(nutrients(f,1,serving[1])[0])+' kcal / serving':fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>{resetSearchRequest();openFood(f,null)}))}
+ }
+ if(q&&products.length&&needsBrandedLookup(list,q)){section('Branded products',products);section('Other library matches',list)}else{section(q?'Food library':'Recent and saved',list);section('Branded products',products)}
+ if(!list.length&&!products.length&&!onlineBusy){const p=document.createElement('p');p.className='empty';p.textContent=q?(searchStatus?'No matching foods displayed. Try another name or check the package label.':'No offline match. Search all foods to find brands.'):'Type a food name to find it.';result.append(p)}
 }
 function apiKey(){try{return localStorage.getItem(KEY_API)||'DEMO_KEY'}catch{return 'DEMO_KEY'}}
-async function searchOnline(){
- const q=searchText.trim();if(q.length<2){updateSearch('Enter a food or barcode first.');return}
- const now=Date.now();requestTimes=requestTimes.filter(t=>now-t<60000);if(requestTimes.length>=6){updateSearch('Online search limit reached. Wait one minute, or use the offline library.');return}
- requestTimes.push(now);onlineBusy=true;onlineResults=[];const epoch=++searchEpoch;updateSearch('Searching…');
+async function lookup(source,q){
+ const cacheKey=source+':'+q.toLowerCase();
+ if(searchCache.has(cacheKey))return searchCache.get(cacheKey);
+ const now=Date.now();requestTimes[source]=requestTimes[source].filter(t=>now-t<60000);
+ if(requestTimes[source].length>=6)throw Error('Search limit reached; try in a minute.');
+ requestTimes[source].push(now);
+ const fields='code,product_name,brands,nutriments,serving_size,serving_quantity,serving_quantity_unit';
+ const url=source==='fdc'?'https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:apiKey(),query:q,dataType:'Branded',pageSize:'50'}):/^\d{8,14}$/.test(q)?'https://world.openfoodfacts.org/api/v2/product/'+q+'.json?fields='+fields:'https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'40',fields});
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const url=searchMode==='fdc'?'https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:apiKey(),query:q,dataType:'Branded',pageSize:'50'}):/^\d{8,14}$/.test(q)?'https://world.openfoodfacts.org/api/v2/product/'+q+'.json?fields=code,product_name,brands,nutriments,serving_size,serving_quantity,serving_quantity_unit':'https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'40',fields:'code,product_name,brands,nutriments,serving_size,serving_quantity,serving_quantity_unit'});
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
-  let r;try{r=await fetch(url,{signal:controller.signal,cache:'no-store',headers:searchMode==='off'?{'X-User-Agent':'FoodDiaryPersonal/0.1'}:{}})}finally{clearTimeout(timeout)}
-  if(!r.ok)throw Error(r.status===429?'Rate limit reached. Try later or add a free USDA key in Settings.':'The food service returned '+r.status+'. Try the offline library or another source.');
-  const d=await r.json();if(epoch!==searchEpoch)return;
-  onlineResults=(searchMode==='fdc'?(d.foods||[]).map(fromFdc):(d.products||[d.product].filter(Boolean)).map(fromOFF)).filter(Boolean);onlineBusy=false;updateSearch(onlineResults.length?'Found '+onlineResults.length+' results with calorie data.':'No matching foods with calorie data. Try a different search or create custom food.');
- }catch(e){if(epoch===searchEpoch){onlineBusy=false;updateSearch(e.name==='AbortError'?'Search timed out. Try the offline library.':e.message||'Online search is unavailable.')}}
+  const r=await fetch(url,{signal:controller.signal,cache:'no-store',headers:source==='off'?{'X-User-Agent':'FoodDiaryPersonal/0.2'}:{}});
+  if(!r.ok)throw Error(r.status===429?'Rate limit reached.':'Service unavailable ('+r.status+').');
+  const d=await r.json(),list=(source==='fdc'?(d.foods||[]).map(fromFdc):(d.products||[d.product].filter(Boolean)).map(fromOFF)).filter(Boolean);
+  const matches=matchBranded(list,q);if(searchCache.size>=100)searchCache.delete(searchCache.keys().next().value);searchCache.set(cacheKey,matches);return matches;
+ }finally{clearTimeout(timeout)}
+}
+async function searchOnline(all=true){
+ clearTimeout(searchTimer);
+ const q=searchText.trim();if(q.length<2||onlineBusy)return;
+ if(!navigator.onLine){searchStatus='You are offline. The saved library still works.';updateSearch();return}
+ onlineBusy=true;searchStatus='Looking up branded products…';const epoch=++searchEpoch;updateSearch();
+ const sources=all?['fdc','off']:['fdc'],results=new Map(),failed=[];
+ await Promise.all(sources.map(async source=>{
+  try{results.set(source,await lookup(source,q))}catch(e){failed.push(source)}
+  if(epoch!==searchEpoch)return;
+  onlineResults=matchBranded([...(results.get('fdc')||[]),...(results.get('off')||[])],q);updateSearch();
+ }));
+ if(epoch!==searchEpoch)return;
+ onlineBusy=false;
+ searchStatus=(onlineResults.length?onlineResults.length+' matching branded products. Check the package serving size.':'No matching branded products found.')+(failed.length?' Some online sources were unavailable.':'')+(!all?' Tap Search all foods to also check packaged foods.':'');
+ updateSearch();
 }
 function openFood(f,e=null){
  if(!validFood(f))return;selected=f;editing=e;modal(e?'Edit logged food':'Add to diary');
@@ -100,7 +131,7 @@ function openCustom(){
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 function settings(){
- modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods and favorites live in this browser. They never upload to a diary server. Online food lookups send only your search text to the chosen food database. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Optional online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
+ modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods and favorites live in this browser. They never upload to a diary server. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
  $('#key-save').onclick=()=>{try{const k=$('#api-key').value.trim();if(k)localStorage.setItem(KEY_API,k);else localStorage.removeItem(KEY_API);toast('Key saved on this device')}catch{toast('This browser could not store the key.')}};
  $('#export').onclick=backup;$('#restore').onclick=()=>$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' entries from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
 }
