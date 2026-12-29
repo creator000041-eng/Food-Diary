@@ -59,7 +59,7 @@ dialog.search-mode[open]{
  dialog.search-mode[open]{inset:var(--visual-top,0px) 0 auto;width:100%;height:var(--visual-height,100dvh);max-height:var(--visual-height,100dvh);max-width:100%;margin:0;border-radius:0;border-left:0;border-right:0;padding:max(13px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}
  .search-mode #search-scroll{padding-right:4px;scrollbar-gutter:auto}
  .search-mode .modal-top h2{font-size:20px}
- .search-mode #search-form{display:grid;grid-template-columns:minmax(0,1fr) 124px;gap:8px;align-items:end;padding-bottom:8px}
+ .search-mode #search-form{display:grid;grid-template-columns:minmax(0,1fr) 80px;gap:8px;align-items:end;padding-bottom:8px}
  .search-mode #search-form .form-field{margin:0}
  .search-mode #search-form #online-search{width:100%;white-space:nowrap;padding:10px;font-size:.84rem}
 }
@@ -102,3 +102,6 @@ dialog.search-mode[open]{
 .quick-button small{display:block;margin-top:2px;font-size:12px;font-weight:500}
 .quick-button{min-width:78px;padding-block:7px}
 .search-mode #search-note:empty,.search-mode .amount:empty{display:none}
+.search-mode #search-scroll .food-row{min-height:52px;padding-inline:2px}
+.search-mode .food-row .name{font-weight:500;line-height:1.35}
+.search-mode .food-row .value{font-variant-numeric:tabular-nums}
