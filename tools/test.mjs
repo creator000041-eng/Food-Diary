@@ -50,4 +50,10 @@ assert.equal(matchBranded(matches,'red vinees').some(f=>f.id==='usda:2047069'),t
 assert.equal(matchBranded(matches,'041364162828').length,0); // never correct a barcode
 
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
+const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('style.css','utf8'),worker=fs.readFileSync('sw.js','utf8'),app=fs.readFileSync('app.mjs','utf8');
+assert.ok(css.includes('color-scheme:dark'));
+assert.ok(css.includes('dialog.search-mode[open]'));
+assert.ok(css.includes('#search-scroll{flex:1 1 0;min-height:0;overflow-y:auto'));
+assert.ok(app.includes('visualViewport'));
+for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');

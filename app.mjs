@@ -1,4 +1,4 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName} from './core.mjs?v=4';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName} from './core.mjs?v=5';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key';
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -44,11 +44,20 @@ function renderFoods(){
   for(const f of list)el.append(itemRow(f,f.source,fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>openFood(f,null)));
  }$('#custom-food').onclick=()=>openCustom();
 }
-function modal(t){title.textContent=t;if(!dialog.open)dialog.showModal();dialog.scrollTop=0}
+// Keep a search sheet inside the visible viewport even with the phone
+// keyboard open; do not size it from the number of search results.
+function syncViewport(){const v=window.visualViewport,style=document.documentElement.style;style.setProperty('--visual-height',Math.round(v?.height??window.innerHeight)+'px');style.setProperty('--visual-top',Math.round(v?.offsetTop??0)+'px')}
+let viewportFrame=0;
+function scheduleViewport(){if(viewportFrame)return;viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;syncViewport()})}
+window.addEventListener('resize',scheduleViewport);
+window.visualViewport?.addEventListener('resize',scheduleViewport);
+window.visualViewport?.addEventListener('scroll',scheduleViewport);
+syncViewport();
+function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);if(!dialog.open)dialog.showModal();dialog.scrollTop=0;syncViewport()}
 $('#close-modal').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{resetSearchRequest();selected=null;editing=null});
 function recent(){const used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [e.food]}).slice(0,12)}
-let matchCache=null,typingTimer=0;
+let matchCache=null,typingTimer=0,paintedQuery=null,paintedSignature=null;
 function localMatches(){
  if(!searchText.trim())return [];
  if(matchCache?.q===searchText&&matchCache.rows===rows)return matchCache.results;
@@ -57,12 +66,12 @@ function localMatches(){
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
 function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
-function renderSearch(){modal('Add food · '+meal);
- body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" maxlength="100" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
+function renderSearch(){modal('Add food · '+meal,true);paintedQuery=null;paintedSignature=null;
+ body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" maxlength="100" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form><div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  $('#query').oninput=e=>{
   searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';matchCache=null;
   // Let users finish a keystroke before computing approximate matches.
-  const button=$('#online-search');$('#search-results').replaceChildren();button.disabled=searchText.trim().length<2;button.textContent='Search all foods';
+  const button=$('#online-search'),results=$('#search-results');results.inert=true;results.dataset.pending='true';results.setAttribute('aria-busy','true');button.disabled=searchText.trim().length<2;button.textContent='Search all foods';
   typingTimer=setTimeout(()=>{
    updateSearch();
    const q=resolvedSearch();
@@ -70,7 +79,7 @@ function renderSearch(){modal('Add food · '+meal);
   },100);
  };
  $('#search-form').onsubmit=e=>{e.preventDefault();clearTimeout(typingTimer);searchOnline(true)};
- $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();
+ $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();$('#query').focus({preventScroll:true});
 }
 function updateSearch(){
  const result=$('#search-results'),note=$('#search-note'),btn=$('#online-search');if(!result)return;
@@ -78,20 +87,29 @@ function updateSearch(){
  btn.disabled=q.length<2||onlineBusy;btn.textContent=onlineBusy?'Searching…':'Search all foods';
  const corrected=q?resolvedSearch():'';
  const correction=corrected&&corrected!==q.toLowerCase().trim()?'Showing likely matches for “'+corrected+'”. ':'';
- note.textContent=correction+(searchStatus||(q?'Exact matches first, then similar spellings. Search all foods checks online brands.':'Search '+rows.length.toLocaleString()+' offline foods or look up branded products online.'));
- result.replaceChildren();
+ const message=correction+(searchStatus||(q?'Exact matches first, then similar spellings. Search all foods checks online brands.':'Search '+rows.length.toLocaleString()+' offline foods or look up branded products online.'));
  let list=q?localMatches():[...state.favorites,...recent(),...state.custom].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i).slice(0,12);
  const seen=new Set(list.map(f=>f.id)),products=onlineResults.filter(f=>!seen.has(f.id));
+ const scroll=$('#search-scroll'),changedQuery=paintedQuery!==q,signature=JSON.stringify([q,corrected,list.map(f=>f.id),products.map(f=>f.id),(!list.length&&!products.length)?[onlineBusy,searchStatus]:'']);
+ result.inert=false;delete result.dataset.pending;result.removeAttribute('aria-busy');
+ let anchor=null,offset=0;const oldTop=scroll.scrollTop;
+ if(!changedQuery&&oldTop>0){const top=scroll.getBoundingClientRect().top;anchor=[...result.querySelectorAll('[data-food-id]')].find(b=>b.getBoundingClientRect().bottom>top);if(anchor)offset=anchor.getBoundingClientRect().top-top}
+ if(note.textContent!==message)note.textContent=message;
+ function restoreScroll(){if(changedQuery)scroll.scrollTop=0;else if(anchor){const replacement=[...result.querySelectorAll('[data-food-id]')].find(b=>b.dataset.foodId===anchor.dataset.foodId);if(replacement)scroll.scrollTop+=replacement.getBoundingClientRect().top-scroll.getBoundingClientRect().top-offset;else scroll.scrollTop=oldTop}}
+ if(paintedSignature===signature){restoreScroll();return}
+ const fragment=document.createDocumentFragment();
  function section(label,foods){
   if(!foods.length)return;
-  if(q){const h=document.createElement('h3');h.className='result-note';h.textContent=label;result.append(h)}
-  for(const f of foods){const serving=f.portions.find(p=>/^1 serving\b/i.test(p[0]));result.append(itemRow(f,f.source+(f.barcode?' · UPC '+f.barcode:'')+(serving?' · '+fmt(serving[1],1)+' g/serving':''),serving?fmt(nutrients(f,1,serving[1])[0])+' kcal / serving':fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>{resetSearchRequest();openFood(f,null)}))}
+  if(q){const h=document.createElement('h3');h.className='result-note';h.textContent=label;fragment.append(h)}
+  for(const f of foods){const serving=f.portions.find(p=>/^1 serving\b/i.test(p[0]));const row=itemRow(f,f.source+(f.barcode?' · UPC '+f.barcode:'')+(serving?' · '+fmt(serving[1],1)+' g/serving':''),serving?fmt(nutrients(f,1,serving[1])[0])+' kcal / serving':fmt(f.n[0])+' kcal / '+(f.basis==='100g'?'100 g':'serving'),()=>{resetSearchRequest();openFood(f,null)});row.dataset.foodId=f.id;fragment.append(row)}
  }
  const direct=q?list.filter(f=>scoreName(f.name,corrected)>=0):list,similar=q?list.filter(f=>scoreName(f.name,corrected)<0):[];
  if(q&&products.length&&needsBrandedLookup(list,corrected)){section('Branded products',products);section('Other library matches',direct)}
  else{section(q?'Food library':'Recent and saved',direct);section('Branded products',products)}
  section('Similar spellings',similar);
- if(!list.length&&!products.length&&!onlineBusy){const p=document.createElement('p');p.className='empty';p.textContent=q?(searchStatus?'No matching foods displayed. Try another name or check the package label.':'No offline match. Search all foods to find brands.'):'Type a food name to find it.';result.append(p)}
+ if(!list.length&&!products.length&&!onlineBusy){const p=document.createElement('p');p.className='empty';p.textContent=q?(searchStatus?'No matching foods displayed. Try another name or check the package label.':'No offline match. Search all foods to find brands.'):'Type a food name to find it.';fragment.append(p)}
+ result.replaceChildren(fragment);paintedQuery=q;paintedSignature=signature;
+ restoreScroll();
 }
 function apiKey(){try{return localStorage.getItem(KEY_API)||'DEMO_KEY'}catch{return 'DEMO_KEY'}}
 async function lookup(source,q,matchQuery=q){

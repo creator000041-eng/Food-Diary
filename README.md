@@ -1,4 +1,4 @@
-# Food Diary — v0.3
+# Food Diary — v0.4
 
 A mobile-first, local-only food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
@@ -71,3 +71,5 @@ installation are not yet verified.
 Red Vines regression fixture: USDA branded search (Dec 29, 2026) returned original red twists, black licorice, mini twists, grape twists and other records. FDA-style label data in USDA record 2047069 reports 350 kcal/100 g and a 40 g (4 twists) serving, or 140 kcal. Verify the actual package. Open Food Facts also returned results, including an implausible 1111 kcal/100 g record now excluded.
 
 Fuzzy regression tests use real bundled foods and USDA Red Vines fixture, including peenut butter, cherrios, bannana, chikcen breast, peanutbutter, ice crem, doritto nacho, red vens, redvins, and coke zero. Unknown strings and one-digit barcode mismatches do not become arbitrary selections.
+
+Dark theme: all screens, editable fields, overlays, date controls, and installed web app colors use a dark palette. Food search uses a fixed-height, keyboard-aware panel with a separately scrolling results list. Typing keeps the input focused and stationary; changed results are painted together, unchanged ones are retained, and asynchronous results preserve a visible scroll anchor.
