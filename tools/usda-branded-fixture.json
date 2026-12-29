@@ -1,0 +1,81 @@
+{
+  "fdcId": 2517161,
+  "description": "Cheerios Cereal",
+  "brandOwner": "General Mills",
+  "servingSize": 20.0,
+  "servingSizeUnit": "GRM",
+  "foodNutrients": [
+    {
+      "nutrientId": 1003,
+      "value": 12.8,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1004,
+      "value": 6.41,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1005,
+      "value": 74.4,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1008,
+      "value": 359,
+      "unitName": "KCAL",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1003,
+      "value": 12.8,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1004,
+      "value": 6.41,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1005,
+      "value": 74.4,
+      "unitName": "G",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1008,
+      "value": 359,
+      "unitName": "KCAL",
+      "derivationDescription": "Given by information provider as an approximate value per 100 unit measure"
+    },
+    {
+      "nutrientId": 1003,
+      "value": 5.56,
+      "unitName": "G",
+      "derivationDescription": "Calculated from an approximate value per serving size measure"
+    },
+    {
+      "nutrientId": 1004,
+      "value": 1.85,
+      "unitName": "G",
+      "derivationDescription": "Calculated from an approximate value per serving size measure"
+    },
+    {
+      "nutrientId": 1005,
+      "value": 21.6,
+      "unitName": "G",
+      "derivationDescription": "Calculated from an approximate value per serving size measure"
+    },
+    {
+      "nutrientId": 1008,
+      "value": 117,
+      "unitName": "KCAL",
+      "derivationDescription": "Calculated from an approximate value per serving size measure"
+    }
+  ]
+}

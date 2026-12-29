@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay} from '../core.mjs';
+const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
+assert.equal(rows.length,13588);
+assert.ok(rows.every(r=>validFood(foodFromRow(r))));
+const banana=foodFromRow(rows.find(r=>r[0]===173944));assert.equal(banana.n[0],89);assert.equal(nutrients(banana,118,1)[0],105.02);
+const medium=options(banana).find(o=>o[0].startsWith('1 medium'));assert.equal(medium[1],118);assert.equal(nutrients(banana,1,medium[1])[0],105.02);
+const custom={id:'custom:x',name:'Test label',source:'Custom food',basis:'serving',n:[120,4,20,null],portions:[]};
+assert.deepEqual(nutrients(custom,2,1),[240,8,40,null]);
+const entry={id:'a',date:'2026-12-29',meal:'Breakfast',food:custom,qty:2,mult:1,unit:'Serving'};
+const state={...blank(),entries:[entry],favorites:[banana],custom:[custom]};
+assert.deepEqual(validateState(JSON.parse(JSON.stringify(state))),state);assert.deepEqual(totals(state.entries),{out:[240,8,40,0],incomplete:[false,false,false,true]});
+assert.throws(()=>validateState({...state,entries:[{...entry,qty:-1}]}));
+assert.throws(()=>validateState({...state,entries:[{...entry,date:'2026-02-31'}]}));assert.throws(()=>nutrients(custom,0,1));
+assert.equal(shiftDay('2026-12-31',1),'2027-01-01');
+for(const q of ['banana','chicken breast','peanut butter','yogurt','white rice','cheerios','scrambled egg']){const started=performance.now(),hits=searchLocal(rows,[],q);assert.ok(hits.length>0,q);console.log(q,'→',hits[0].name,'('+Math.round(performance.now()-started)+'ms)')}
+const sample=JSON.parse(fs.readFileSync('tools/usda-branded-fixture.json','utf8'));const fdc=fromFdc(sample);assert.ok(validFood(fdc));assert.equal(fdc.n[0],359);assert.equal(fdc.n[1],12.8);
+assert.equal(fromOFF({code:'123456789',product_name:'Test label',nutriments:{'energy-kcal_100g':200,proteins_100g:5,carbohydrates_100g:25,fat_100g:7}}).n[0],200);
+assert.equal(fromOFF({code:'123',product_name:'No nutrition',nutriments:{}}),null);
+for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
+console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');
