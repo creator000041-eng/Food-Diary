@@ -77,9 +77,10 @@ Dark theme: all screens, editable fields, overlays, date controls, and installed
 Display units: Cal is the same food-calorie unit as kcal; existing saved values do not change. Search and My foods have a local preference for serving/portion, grams, weight ounces, or 100 g. New food logging defaults to that unit and supports all reported measured portions. No weight is inferred for a serving-only food without a reported gram weight. Custom foods optionally accept a serving weight from the nutrition label.
 
 ### Faster logging (v0.6)
-Open a meal to repeat a recent or favorite food with **+ Add**. The button
+Open **Add food** to repeat a recent or favorite food with **+ Add**. The button
 shows the calories for the last recorded amount. Tap the name to adjust it.
-My foods also offers a shortcut labeled with the destination meal. With no
+My foods offers the same shortcut. The daily log shows newest entries first.
+The legacy meal field remains in v1 backups for compatibility. With no
 previous log, a favorite uses its displayed default portion (100 g if a
 weight-based food has no measured portion). The green rate under the food
 name follows the unit selector independently of the repeat amount.

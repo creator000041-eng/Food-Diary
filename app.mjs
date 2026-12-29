@@ -1,9 +1,9 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=10';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=11';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-let state=blank(),rows=[],tab='diary',date=today(),meal=MEALS[0],selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
+let state=blank(),rows=[],tab='diary',date=today(),selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
 const fmt=(n,d=0)=>n===null?'—':new Intl.NumberFormat(undefined,{maximumFractionDigits:d}).format(n), escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setDisplayUnit(mode){if(!validDisplayUnit(mode))return;displayUnit=mode;try{localStorage.setItem(KEY_DISPLAY,mode)}catch{}}
 function displaySelector(id){return '<label class="display-basis" for="'+id+'"><span>Show calories per</span><select id="'+id+'">'+DISPLAY_UNITS.map(([key,label])=>'<option value="'+key+'" '+(key===displayUnit?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
@@ -25,23 +25,23 @@ function render(){
  document.querySelectorAll('.tabs button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
  if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();
 }
-const icon=[
- 'M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M3 8l2 2M21 8l-2 2',
- 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M19 5l-1.5 1.5M5 19l1.5-1.5M19 19l-1.5-1.5',
- 'M21 14A9.3 9.3 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z',
- 'M12 8C3 3 1 15 8 21q2 1 4 0 2 1 4 0C23 15 21 3 12 8Zm0 0Q12 3 8 2m5 3q1-3 5-3-1 3-5 3Z'
-];
+// Version 1 backups require a legacy meal value even for ungrouped entries.
+const legacyMeal=MEALS[0];
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
  main.innerHTML='<div class="datebar"><h2>'+escape(labelDate(date))+'</h2><div class="date-select"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><input class="date-input" id="date" aria-label="Diary date" type="date" value="'+date+'"><button class="icon-button" id="next-day" aria-label="Next day">›</button></div></div>'+
  '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
  '<button class="primary wide" id="add-any">+ Add food</button>'+
- '<div class="section-title"><h2>Meals</h2><button class="text-button" id="copy-day">Copy previous day</button></div><div id="meals"></div>';
+ '<div class="section-title"><h2>Food log</h2><button class="text-button" id="copy-day">Copy previous day</button></div><div class="food-list" id="food-log"></div>';
  if(incomplete.some(Boolean)){const n=document.createElement('p');n.className='result-note';n.textContent='“+” indicates a partial macro total; some food labels did not supply that nutrient.';main.insertBefore(n,$('#add-any'))}
  $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;render()}};
- $('#add-any').onclick=()=>openSearch(entries.length?entries.at(-1).meal:MEALS[0]);
+ $('#add-any').onclick=openSearch;
  $('#copy-day').onclick=()=>{const prev=dayEntries(shiftDay(date,-1));if(!prev.length){toast('No foods logged on the previous day.');return}if(!confirm('Copy '+prev.length+' food entries to '+labelDate(date)+'? Existing entries will be kept.'))return;state.entries.push(...prev.map(e=>({...e,date,id:unique()})));save();render();toast('Previous day copied')};
- MEALS.forEach((m,i)=>{const a=entries.filter(e=>e.meal===m),sum=totals(a).out[0],section=document.createElement('section');section.className='meal';section.innerHTML='<div class="meal-head"><div class="meal-label"><svg class="meal-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon[i]+'"/></svg><div><h3>'+m+'</h3><p class="sub">'+(a.length?fmt(sum)+' Cal · '+a.length+' '+(a.length===1?'food':'foods'):'')+'</p></div></div></div>';const add=action('+',()=>openSearch(m),'add-mini');add.setAttribute('aria-label','Add to '+m);section.querySelector('.meal-head').append(add);for(const e of a)section.append(itemRow(e.food,entryLabel(e),fmt(nutrients(e.food,e.qty,e.mult)[0])+' Cal',()=>openFood(e.food,e)));$('#meals').append(section)});
+ const log=$('#food-log');
+ for(const e of entries.slice().reverse()){
+  log.append(itemRow(e.food,entryLabel(e),fmt(nutrients(e.food,e.qty,e.mult)[0])+' Cal',()=>openFood(e.food,e)));
+ }
+ if(!entries.length)log.innerHTML='<p class="empty">No foods logged</p>';
 }
 function renderHistory(){
  const days=Array.from({length:7},(_,i)=>shiftDay(date,i-6)).map(d=>({d,a:dayEntries(d)}));const active=days.filter(d=>d.a.length);const sums=active.map(d=>totals(d.a));const average=sums.length?sums.reduce((a,b)=>a+b.out[0],0)/sums.length:0;
@@ -51,7 +51,7 @@ function renderHistory(){
  $('#history-date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;tab='diary';render()}};
 }
 function renderFoods(){
- main.innerHTML='<div class="section-title"><h2>Favorites</h2><button class="text-button" id="custom-food">+ Custom food</button></div>'+displaySelector('my-display-unit')+'<div class="meal" id="favorites"></div><div class="section-title"><h2>Custom foods</h2></div><div class="meal" id="custom-list"></div>';
+ main.innerHTML='<div class="section-title"><h2>Favorites</h2><button class="text-button" id="custom-food">+ Custom food</button></div>'+displaySelector('my-display-unit')+'<div class="food-list" id="favorites"></div><div class="section-title"><h2>Custom foods</h2></div><div class="food-list" id="custom-list"></div>';
  $('#my-display-unit').onchange=e=>{setDisplayUnit(e.target.value);renderFoods()};
  const last=lastPortions();
  for(const [key,list] of [['favorites',state.favorites],['custom-list',state.custom]]){
@@ -77,25 +77,25 @@ function storeEntry(item,editing=false){
  const ok=save();
  if(dialog.open)dialog.close();
  tab='diary';render();
- toast(ok?(editing?'Updated':'Logged to '+item.meal):'Updated in memory; export a backup.');
+ toast(ok?(editing?'Updated':'Food logged'):'Updated in memory; export a backup.');
 }
 function quickRow(row,f,last){
- const target=dialog.open?meal:(last?.meal??meal);
+
  const preferred=portionView(f,'serving');
  const [unit,mult]=options(f)[preferred.index];
  const portion=last??{food:f,qty:preferred.qty,unit,mult};
  const calories=nutrients(portion.food,portion.qty,portion.mult)[0];
  const group=document.createElement('div');group.className='quick-row';
- const button=action('＋ '+(dialog.open?'Add':target),()=>{
+ const button=action('＋ Add',()=>{
   button.disabled=true;
-  storeEntry({...portion,id:unique(),date,meal:target});
+  storeEntry({...portion,id:unique(),date,meal:legacyMeal});
  },'quick-button');
  const total=fmt(calories,calories<10?2:0)+' Cal';
  const label=entryLabel(portion);
  const value=document.createElement('small');
  value.textContent=total;
  button.append(value);
- button.setAttribute('aria-label','Quick add '+f.name+', '+label+', '+total+' to '+target);
+ button.setAttribute('aria-label','Quick add '+f.name+', '+label+', '+total);
  row.querySelector('.amount').textContent=(last?'Last: ':'')+label;
  const rate=row.querySelector('.value');
  rate.className='amount rate';
@@ -117,8 +117,8 @@ function localMatches(){
 }
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
-function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
-function renderSearch(){modal('Add food · '+meal,true);paintedQuery=null;paintedSignature=null;
+function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
+function renderSearch(){modal('Add food',true);paintedQuery=null;paintedSignature=null;
  body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search all foods" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" autocapitalize="none" autocorrect="off" spellcheck="false" type="search" placeholder="Food or barcode" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  $('#query').oninput=e=>{
   searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';matchCache=null;
@@ -223,7 +223,7 @@ function openFood(f,e=null){
  // Retain the measured amount across unit switches, independent of display rounding.
  let amount=e?.qty??preferred.qty;
  let weight=amount*opts[defaultOption][1];
- body.innerHTML='<div class="card"><h3>'+escape(f.name)+'</h3><p>'+escape(f.source)+(f.barcode?' · UPC '+escape(f.barcode):'')+'</p><p class="small" id="basis-summary"></p></div><form id="portion-form"><label class="form-field"><span>Meal</span><select id="meal">'+MEALS.map(x=>'<option '+(x===(e?.meal??meal)?'selected':'')+'>'+x+'</option>').join('')+'</select></label><div class="two"><label class="form-field"><span>Amount</span><input required type="number" id="qty" step="any" min="0.001" max="100000" inputmode="decimal" value="'+(e?.qty??preferred.qty)+'"></label><label class="form-field"><span>Unit</span><select id="unit">'+opts.map(([n,w],i)=>'<option value="'+i+'" '+(i===defaultOption?'selected':'')+'>'+escape(n==='Ounces'?'Ounces (weight)':n)+(f.basis==='100g'&&i>1?' ('+fmt(w,1)+' g)':'')+'</option>').join('')+'</select></label></div><div id="amount-options" role="group" aria-label="Set amount"></div><div class="mini-total" id="preview-nutrition" aria-live="polite"></div><div class="actions"><button class="primary" type="submit">'+(e?'Save changes':'Log food')+'</button><button type="button" id="favorite" class="secondary"></button></div></form><p class="result-note" id="food-details"></p>';
+ body.innerHTML='<div class="card"><h3>'+escape(f.name)+'</h3><p>'+escape(f.source)+(f.barcode?' · UPC '+escape(f.barcode):'')+'</p><p class="small" id="basis-summary"></p></div><form id="portion-form"><div class="two"><label class="form-field"><span>Amount</span><input required type="number" id="qty" step="any" min="0.001" max="100000" inputmode="decimal" value="'+(e?.qty??preferred.qty)+'"></label><label class="form-field"><span>Unit</span><select id="unit">'+opts.map(([n,w],i)=>'<option value="'+i+'" '+(i===defaultOption?'selected':'')+'>'+escape(n==='Ounces'?'Ounces (weight)':n)+(f.basis==='100g'&&i>1?' ('+fmt(w,1)+' g)':'')+'</option>').join('')+'</select></label></div><div id="amount-options" role="group" aria-label="Set amount"></div><div class="mini-total" id="preview-nutrition" aria-live="polite"></div><div class="actions"><button class="primary" type="submit">'+(e?'Save changes':'Log food')+'</button><button type="button" id="favorite" class="secondary"></button></div></form><p class="result-note" id="food-details"></p>';
  if(f.url&&/^https:\/\/(fdc\.nal\.usda\.gov|world\.openfoodfacts\.org)\//.test(f.url)){let l=document.createElement('a');l.href=f.url;l.target='_blank';l.rel='noopener noreferrer';l.textContent='View source food record';l.className='source-link';body.append(l)}
  const fav=$('#favorite');function favLabel(){fav.textContent=state.favorites.some(x=>x.id===f.id)?'★ Saved':'☆ Favorite'}
  function preview(){let q=amount,[name,mult]=opts[Number($('#unit').value)];try{const n=nutrients(f,q,mult);const single=nutrients(f,1,mult)[0],unitLabel=name==='Grams'?'gram':name==='Ounces'?'oz':name==='Serving'?'serving':name;$('#basis-summary').textContent=fmt(single,name==='Grams'?2:name==='Ounces'?1:0)+' Cal per '+unitLabel;$('#preview-nutrition').innerHTML='<strong>'+fmt(n[0],n[0]>0&&n[0]<10?2:0)+'</strong> Cal<div class="preview-macros">'+n.slice(1).map((v,i)=>LABELS[i+1]+': '+(v===null?'unknown':fmt(v,1)+' g')).join(' · ')+'</div>';$('#food-details').textContent=f.basis==='100g'?fmt(q*mult,1)+' g total. Values are estimates; compare with the label if needed.':'Nutrition values use the serving size you entered.'}catch{$('#food-details').textContent='';$('#basis-summary').textContent='';$('#preview-nutrition').textContent='Enter a valid positive amount.'}}
@@ -251,7 +251,7 @@ function openFood(f,e=null){
  };
  presets();preview();favLabel();
  fav.onclick=()=>{if(state.favorites.some(x=>x.id===f.id)){state.favorites=state.favorites.filter(x=>x.id!==f.id)}else state.favorites.unshift(f);save();favLabel()};
- $('#portion-form').onsubmit=ev=>{ev.preventDefault();const qty=amount,[unit,mult]=opts[Number($('#unit').value)];try{nutrients(f,qty,mult)}catch(err){toast(err.message);return}const item={id:e?.id??unique(),date:e?.date??date,meal:$('#meal').value,food:f,qty,mult,unit};storeEntry(item,!!e)};
+ $('#portion-form').onsubmit=ev=>{ev.preventDefault();const qty=amount,[unit,mult]=opts[Number($('#unit').value)];try{nutrients(f,qty,mult)}catch(err){toast(err.message);return}const item={id:e?.id??unique(),date:e?.date??date,meal:e?.meal??legacyMeal,food:f,qty,mult,unit};storeEntry(item,!!e)};
  if(e){let remove=action('Remove entry',()=>{if(!confirm('Remove this food from the diary?'))return;state.entries=state.entries.filter(x=>x.id!==e.id);save();dialog.close();tab='diary';render();toast('Entry removed')},'danger wide');remove.style.marginTop='15px';body.append(remove)}
  else body.append(action('Back to food search',()=>renderSearch(),'text-button wide'));
 }
