@@ -129,3 +129,14 @@ dialog.search-mode[open]{
 #preview-nutrition{text-align:center;padding:20px 8px;border:none}
 #preview-nutrition strong{font-size:32px;letter-spacing:-1px}
 #preview-nutrition .preview-macros{display:block}
+
+.diary-card{position:relative;overflow:hidden;border-radius:16px}
+.swipe-delete{position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:18px;background:#793334;color:white;font-weight:650;visibility:hidden}
+.diary-card.dragging .swipe-delete{visibility:visible}
+.diary-card.ready .swipe-delete{background:#c22c36}
+.diary-card .food-row{position:relative;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.toast:has(.undo){padding:3px 8px 3px 18px}
+.undo{min-height:44px;padding:0 14px;margin-left:16px;font-weight:700;background:transparent;text-decoration:underline}
+@media(prefers-reduced-motion:no-preference){
+ .diary-card:not(.dragging) .food-row{transition:transform .16s ease-out}
+}

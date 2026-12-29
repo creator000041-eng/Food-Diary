@@ -1,4 +1,4 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=13';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=14';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -27,6 +27,82 @@ function render(){
 }
 // Version 1 backups require a legacy meal value even for ungrouped entries.
 const legacyMeal=MEALS[0];
+function removeCard(entry){
+ const index=state.entries.indexOf(entry);
+ if(index<0)return;
+ state.entries.splice(index,1);
+ if(!save()){
+  state.entries.splice(index,0,entry);
+  render();toast('Could not delete entry');return;
+ }
+ render();
+ toast('Entry deleted');
+ const notice=$('#toast');
+ const undo=action('Undo',()=>{
+  if(undo.disabled)return;
+  undo.disabled=true;
+  state.entries.splice(index,0,entry);
+  const saved=save();
+  render();toast(saved?'Entry restored':'Restored in memory only');
+ },'undo');
+ // A browser may suppress the synthetic click immediately after a swipe.
+ undo.ontouchend=ev=>{
+  const point=ev.changedTouches[0];
+  if(!ev.touches.length&&document.elementFromPoint(point.clientX,point.clientY)===undo){
+   ev.preventDefault();
+   undo.click();
+  }
+ };
+ notice.append(undo);
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>notice.hidden=true,7000);
+}
+
+function diaryCard(entry){
+ const card=document.createElement('div');
+ card.className='diary-card';
+ const row=itemRow(entry.food,entryLabel(entry),fmt(nutrients(entry.food,entry.qty,entry.mult)[0])+' Cal',()=>openFood(entry.food,entry));
+ const remove=document.createElement('span');
+ remove.className='swipe-delete';remove.textContent='Delete';remove.setAttribute('aria-hidden','true');
+ card.append(remove,row);
+ let start=null,dragged=false;
+ function reset(){
+  start=null;
+  card.classList.remove('dragging','ready');
+  row.style.removeProperty('transform');
+ }
+ row.onpointerdown=ev=>{
+  if(!ev.isPrimary||ev.button!==0)return;
+  dragged=false;
+  start={id:ev.pointerId,x:ev.clientX,y:ev.clientY,threshold:Math.min(155,card.clientWidth*.4)};
+  row.setPointerCapture(ev.pointerId);
+ };
+ row.onpointermove=ev=>{
+  if(!start||ev.pointerId!==start.id)return;
+  const dx=start.x-ev.clientX,dy=Math.abs(start.y-ev.clientY);
+  if(!dragged){
+   if(Math.max(Math.abs(dx),dy)<10)return;
+   if(dx<dy*1.4||dx<=0){reset();return}
+   dragged=true;
+   card.classList.add('dragging');
+  }
+  row.style.transform='translateX(-'+Math.max(0,dx)+'px)';
+  card.classList.toggle('ready',dx>=start.threshold);
+ };
+ row.onpointerup=ev=>{
+  if(!start||ev.pointerId!==start.id)return;
+  const dx=start.x-ev.clientX;
+  const commit=dragged&&dx>=start.threshold&&dx>Math.abs(start.y-ev.clientY)*1.4;
+  reset();
+  if(commit)removeCard(entry);
+ };
+ row.onpointercancel=row.onlostpointercapture=reset;
+ row.addEventListener('click',ev=>{
+  if(dragged&&ev.detail){ev.stopImmediatePropagation();ev.preventDefault()}
+ },true);
+ return card;
+}
+
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
  main.innerHTML='<div class="datebar"><h2>'+escape(labelDate(date))+'</h2><div class="date-select"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><input class="date-input" id="date" aria-label="Diary date" type="date" value="'+date+'"><button class="icon-button" id="next-day" aria-label="Next day">›</button></div></div>'+
@@ -38,7 +114,7 @@ function renderDiary(){
  $('#copy-day').onclick=()=>{const prev=dayEntries(shiftDay(date,-1));if(!prev.length){toast('No foods logged on the previous day.');return}if(!confirm('Copy '+prev.length+' food entries to '+labelDate(date)+'? Existing entries will be kept.'))return;state.entries.push(...prev.map(e=>({...e,date,id:unique()})));save();render();toast('Previous day copied')};
  const log=$('#food-log');
  for(const e of entries.slice().reverse()){
-  log.append(itemRow(e.food,entryLabel(e),fmt(nutrients(e.food,e.qty,e.mult)[0])+' Cal',()=>openFood(e.food,e)));
+  log.append(diaryCard(e));
  }
  if(!entries.length)log.innerHTML='<p class="empty">No foods logged</p>';
 }
