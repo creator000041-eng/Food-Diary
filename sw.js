@@ -1,5 +1,5 @@
-const CACHE='food-diary-static-v7';
-const urls=['./','./index.html','./style.css?v=7','./core.mjs?v=7','./app.mjs?v=7','./foods.json','./manifest.webmanifest?v=7','./icon-192.png','./icon-512.png','./icon.svg'];
+const CACHE='food-diary-static-v8';
+const urls=['./','./index.html','./style.css?v=8','./core.mjs?v=8','./app.mjs?v=8','./foods.json','./manifest.webmanifest?v=8','./icon-192.png','./icon-512.png','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(urls.map(url=>new Request(url,{cache:"reload"})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('food-diary-static-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{if(event.request.method!=='GET'||new URL(event.request.url).origin!==self.location.origin)return;

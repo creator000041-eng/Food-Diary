@@ -1,4 +1,4 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=7';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=8';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -25,18 +25,23 @@ function render(){
  document.querySelectorAll('.tabs button').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
  if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();
 }
-const icon=['☀','◑','◒','◇'];
+const icon=[
+ 'M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4M3 8l2 2M21 8l-2 2',
+ 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M19 5l-1.5 1.5M5 19l1.5-1.5M19 19l-1.5-1.5',
+ 'M21 14A9.3 9.3 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z',
+ 'M12 8C3 3 1 15 8 21q2 1 4 0 2 1 4 0C23 15 21 3 12 8Zm0 0Q12 3 8 2m5 3q1-3 5-3-1 3-5 3Z'
+];
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
  main.innerHTML='<div class="datebar"><h2>'+escape(labelDate(date))+'</h2><div class="date-select"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><input class="date-input" id="date" aria-label="Diary date" type="date" value="'+date+'"><button class="icon-button" id="next-day" aria-label="Next day">›</button></div></div>'+
- '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label><span class="color"></span>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
+ '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
  '<button class="primary wide" id="add-any">+ Add food</button>'+
- '<div class="section-title"><h2>Your meals</h2><button class="text-button" id="copy-day">Copy previous day</button></div><div id="meals"></div>';
+ '<div class="section-title"><h2>Meals</h2><button class="text-button" id="copy-day">Copy previous day</button></div><div id="meals"></div>';
  if(incomplete.some(Boolean)){const n=document.createElement('p');n.className='result-note';n.textContent='“+” indicates a partial macro total; some food labels did not supply that nutrient.';main.insertBefore(n,$('#add-any'))}
  $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;render()}};
  $('#add-any').onclick=()=>openSearch(entries.length?entries.at(-1).meal:MEALS[0]);
  $('#copy-day').onclick=()=>{const prev=dayEntries(shiftDay(date,-1));if(!prev.length){toast('No foods logged on the previous day.');return}if(!confirm('Copy '+prev.length+' food entries to '+labelDate(date)+'? Existing entries will be kept.'))return;state.entries.push(...prev.map(e=>({...e,date,id:unique()})));save();render();toast('Previous day copied')};
- MEALS.forEach((m,i)=>{const a=entries.filter(e=>e.meal===m),sum=totals(a).out[0],section=document.createElement('section');section.className='meal';section.innerHTML='<div class="meal-head"><div class="meal-label"><span class="meal-icon" aria-hidden="true">'+icon[i]+'</span><div><h3>'+m+'</h3><p class="sub">'+(a.length?fmt(sum)+' Cal · '+a.length+' '+(a.length===1?'food':'foods'):'No foods logged')+'</p></div></div></div>';const add=action('+',()=>openSearch(m),'add-mini');add.setAttribute('aria-label','Add to '+m);section.querySelector('.meal-head').append(add);for(const e of a)section.append(itemRow(e.food,entryLabel(e),fmt(nutrients(e.food,e.qty,e.mult)[0])+' Cal',()=>openFood(e.food,e)));$('#meals').append(section)});
+ MEALS.forEach((m,i)=>{const a=entries.filter(e=>e.meal===m),sum=totals(a).out[0],section=document.createElement('section');section.className='meal';section.innerHTML='<div class="meal-head"><div class="meal-label"><svg class="meal-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon[i]+'"/></svg><div><h3>'+m+'</h3><p class="sub">'+(a.length?fmt(sum)+' Cal · '+a.length+' '+(a.length===1?'food':'foods'):'')+'</p></div></div></div>';const add=action('+',()=>openSearch(m),'add-mini');add.setAttribute('aria-label','Add to '+m);section.querySelector('.meal-head').append(add);for(const e of a)section.append(itemRow(e.food,entryLabel(e),fmt(nutrients(e.food,e.qty,e.mult)[0])+' Cal',()=>openFood(e.food,e)));$('#meals').append(section)});
 }
 function renderHistory(){
  const days=Array.from({length:7},(_,i)=>shiftDay(date,i-6)).map(d=>({d,a:dayEntries(d)}));const active=days.filter(d=>d.a.length);const sums=active.map(d=>totals(d.a));const average=sums.length?sums.reduce((a,b)=>a+b.out[0],0)/sums.length:0;
@@ -76,7 +81,7 @@ function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
 function openSearch(m=meal){resetSearchRequest();meal=m;selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
 function renderSearch(){modal('Add food · '+meal,true);paintedQuery=null;paintedSignature=null;
- body.innerHTML='<form id="search-form"><label class="form-field"><span>Search all foods</span><input autocomplete="off" maxlength="100" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
+ body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search all foods" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" type="search" placeholder="Red Vines, banana, barcode…" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" id="online-search">Search all foods</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  $('#query').oninput=e=>{
   searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';matchCache=null;
   // Let users finish a keystroke before computing approximate matches.
