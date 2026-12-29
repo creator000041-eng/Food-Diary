@@ -82,8 +82,9 @@ shows the calories for the last recorded amount. Tap the name to adjust it.
 My foods offers the same shortcut. The daily log shows newest entries first.
 The legacy meal field remains in v1 backups for compatibility. With no
 previous log, a favorite uses its displayed default portion (100 g if a
-weight-based food has no measured portion). The green rate under the food
-name follows the unit selector independently of the repeat amount.
+weight-based food has no measured portion). In search results, tap + to log the displayed amount immediately, or tap
+the name to change the amount first. Source information is under Food details.
+The bottom navigation keeps Add food available on all three tabs.
 
 Changing units preserves weight for both new and edited entries. Use the
 amount buttons to set a fresh quantity in that unit. Serving-only foods
