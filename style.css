@@ -43,3 +43,10 @@ dialog.search-mode[open]{
  .search-mode .modal-top{padding-bottom:3px}
  .search-mode #new-custom{min-height:40px;padding:9px 12px;margin-top:4px}
 }
+
+/* Stable unit selector; result values may wrap without resizing the panel. */
+.display-basis{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0 9px;color:var(--muted);font-size:.86rem;font-weight:650}
+.display-basis select{max-width:65%;min-height:38px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--field);color:var(--ink);font-size:16px;font-weight:600}
+.search-mode .display-basis{flex:0 0 auto;border-bottom:1px solid var(--line)}
+.food-row .value{white-space:normal;text-align:right;flex:0 0 auto;max-width:45%;overflow-wrap:anywhere}
+.food-row>div:first-child{min-width:0}

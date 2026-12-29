@@ -10,6 +10,27 @@ export const clean=x=>String(x??'').trim().slice(0,200);
 export function foodFromRow(r){return {id:'usda:'+r[0],name:r[1],source:'USDA · '+r[2],basis:'100g',n:r.slice(3,7),portions:r[7],url:'https://fdc.nal.usda.gov/food-details/'+r[0]+'/nutrients'}}
 export function validFood(f){return f&&typeof f.id==='string'&&f.id.length<=200&&typeof f.name==='string'&&f.name.length>0&&f.name.length<=500&&typeof f.source==='string'&&f.source.length<=100&&['100g','serving'].includes(f.basis)&&Array.isArray(f.n)&&f.n.length===4&&finite(f.n[0])&&f.n.slice(1).every(v=>v===null||finite(v))&&Array.isArray(f.portions)&&f.portions.length<=30&&f.portions.every(p=>Array.isArray(p)&&p.length===2&&typeof p[0]==='string'&&p[0].length<=150&&finite(p[1])&&p[1]>0)}
 export function options(f){return f.basis==='serving'?[['Serving',1]]:[['Grams',1],['Ounces',28.349523125],...f.portions.map(([name,w])=>[name,w])]}
+// Food Calories are numerically identical to kcal. Keep stored nutrition
+// on its original basis; only scale the displayed/logged quantity.
+export const DISPLAY_UNITS=[['serving','Serving / portion'],['g','1 gram'],['oz','1 ounce (weight)'],['100g','100 grams']];
+export const validDisplayUnit=mode=>DISPLAY_UNITS.some(([id])=>id===mode);
+export function portionView(f,mode='serving'){
+ if(f.basis==='serving')return {index:0,qty:1,mult:1,label:'serving',detail:mode==='serving'?'':'Weight not available',fallback:mode!=='serving'};
+ const opts=options(f);
+ if(mode==='g')return {index:0,qty:1,mult:1,label:'g',detail:''};
+ if(mode==='oz')return {index:1,qty:1,mult:opts[1][1],label:'oz',detail:''};
+ if(mode==='100g')return {index:0,qty:100,mult:1,label:'100 g',detail:''};
+ let index=opts.findIndex(([name],i)=>i>1&&/^1 (serving|medium)\b/i.test(name));
+ if(index<0)index=opts.findIndex(([name],i)=>i>1&&/^1\s/.test(name));
+ if(index<0&&opts.length>2)index=2;
+ if(index<0)return {index:0,qty:100,mult:1,label:'100 g',detail:'No serving size listed',fallback:true};
+ const [name,mult]=opts[index];return {index,qty:1,mult,label:/^1 serving\b/i.test(name)?'serving':name,detail:name+' · '+Number(mult.toFixed(2))+' g'};
+}
+export function withServingWeight(f,grams){
+ if(!finite(grams)||grams<=0)throw Error('Enter a positive serving weight.');
+ const result={...f,basis:'100g',n:f.basis==='serving'?f.n.map(v=>v===null?null:v*100/grams):f.n.slice(),portions:[['1 serving',grams]]};
+ if(!validFood(result))throw Error('Check the portion weight and nutrition values.');return result;
+}
 export function nutrients(f,qty,mult){if(!validFood(f)||!finite(qty)||qty<=0||!finite(mult)||mult<=0)throw Error('Enter a positive quantity.');let scale=qty*mult/(f.basis==='100g'?100:1);if(scale>LIMIT)throw Error('Quantity is too large.');return f.n.map(v=>v===null?null:v*scale)}
 export function totals(entries){const out=[0,0,0,0],incomplete=[false,false,false,false];for(const e of entries){const vals=nutrients(e.food,e.qty,e.mult);vals.forEach((v,i)=>{if(v===null)incomplete[i]=true;else out[i]+=v})}return {out,incomplete}}
 export function validEntry(e){try{return e&&typeof e.id==='string'&&e.id.length<=200&&validDate(e.date)&&MEALS.includes(e.meal)&&typeof e.unit==='string'&&e.unit.length<=150&&nutrients(e.food,e.qty,e.mult).every(v=>v===null||Number.isFinite(v))}catch{return false}}

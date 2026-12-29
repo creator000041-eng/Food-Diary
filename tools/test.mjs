@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery} from '../core.mjs';
+import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
 assert.ok(rows.every(r=>validFood(foodFromRow(r))));
@@ -49,11 +49,29 @@ assert.equal(searchLocal(rows,[],'041364162829').length,0);
 assert.equal(matchBranded(matches,'red vinees').some(f=>f.id==='usda:2047069'),true);
 assert.equal(matchBranded(matches,'041364162828').length,0); // never correct a barcode
 
+const red=matches[0];
+for(const [mode,expected,label] of [['serving',140,'serving'],['g',3.5,'g'],['oz',99.2233309375,'oz'],['100g',350,'100 g']]){
+ const p=portionView(red,mode);assert.equal(p.label,label);
+ assert.ok(Math.abs(nutrients(red,p.qty,p.mult)[0]-expected)<1e-8,mode);
+ assert.equal(options(red)[p.index][1],p.mult);
+}
+assert.equal(portionView(banana).mult,118);
+assert.equal(portionView({...banana,portions:[]},'serving').label,'100 g');
+assert.equal(portionView(custom,'oz').fallback,true);
+assert.equal(portionView(custom,'oz').label,'serving');
+const measured=withServingWeight(custom,40);
+assert.deepEqual(nutrients(measured,1,40),custom.n);
+assert.equal(nutrients(measured,1,1)[0],3);
+assert.equal(portionView(measured,'serving').label,'serving');
+assert.throws(()=>withServingWeight(custom,0));
+assert.equal(validDisplayUnit('bad'),false);
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('style.css','utf8'),worker=fs.readFileSync('sw.js','utf8'),app=fs.readFileSync('app.mjs','utf8');
 assert.ok(css.includes('color-scheme:dark'));
 assert.ok(css.includes('dialog.search-mode[open]'));
 assert.ok(css.includes('#search-scroll{flex:1 1 0;min-height:0;overflow-y:auto'));
 assert.ok(app.includes('visualViewport'));
+assert.ok(app.includes('search-display-unit'));
+assert.ok(!/['\x22>]\s*kcal\b/i.test(app));
 for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');

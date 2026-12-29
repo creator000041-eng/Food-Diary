@@ -1,4 +1,4 @@
-# Food Diary — v0.4
+# Food Diary — v0.5
 
 A mobile-first, local-only food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
@@ -73,3 +73,5 @@ Red Vines regression fixture: USDA branded search (Dec 29, 2026) returned origin
 Fuzzy regression tests use real bundled foods and USDA Red Vines fixture, including peenut butter, cherrios, bannana, chikcen breast, peanutbutter, ice crem, doritto nacho, red vens, redvins, and coke zero. Unknown strings and one-digit barcode mismatches do not become arbitrary selections.
 
 Dark theme: all screens, editable fields, overlays, date controls, and installed web app colors use a dark palette. Food search uses a fixed-height, keyboard-aware panel with a separately scrolling results list. Typing keeps the input focused and stationary; changed results are painted together, unchanged ones are retained, and asynchronous results preserve a visible scroll anchor.
+
+Display units: Cal is the same food-calorie unit as kcal; existing saved values do not change. Search and My foods have a local preference for serving/portion, grams, weight ounces, or 100 g. New food logging defaults to that unit and supports all reported measured portions. No weight is inferred for a serving-only food without a reported gram weight. Custom foods optionally accept a serving weight from the nutrition label.
