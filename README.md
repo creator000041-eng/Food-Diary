@@ -1,4 +1,4 @@
-# Food Diary — v0.5
+# Food Diary — v0.6
 
 A mobile-first, local-only food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
@@ -75,3 +75,16 @@ Fuzzy regression tests use real bundled foods and USDA Red Vines fixture, includ
 Dark theme: all screens, editable fields, overlays, date controls, and installed web app colors use a dark palette. Food search uses a fixed-height, keyboard-aware panel with a separately scrolling results list. Typing keeps the input focused and stationary; changed results are painted together, unchanged ones are retained, and asynchronous results preserve a visible scroll anchor.
 
 Display units: Cal is the same food-calorie unit as kcal; existing saved values do not change. Search and My foods have a local preference for serving/portion, grams, weight ounces, or 100 g. New food logging defaults to that unit and supports all reported measured portions. No weight is inferred for a serving-only food without a reported gram weight. Custom foods optionally accept a serving weight from the nutrition label.
+
+### Faster logging (v0.6)
+Open a meal to repeat a recent or favorite food with **+ Add**. The button
+shows the calories for the last recorded amount. Tap the name to adjust it.
+My foods also offers a shortcut labeled with the destination meal. With no
+previous log, a favorite uses its displayed default portion (100 g if a
+weight-based food has no measured portion). The green rate under the food
+name follows the unit selector independently of the repeat amount.
+
+Changing units preserves weight for both new and edited entries. Use the
+amount buttons to set a fresh quantity in that unit. Serving-only foods
+stay serving-only. Search recognizes compact brand names with qualifiers
+and ranks exact product names first after deduplication.

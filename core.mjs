@@ -44,7 +44,27 @@ const aliases=new Map([
  ['icecream','ice cream'],['peanutbutter','peanut butter'],['choc milk','chocolate milk'],['oj','orange juice'],['bbq','barbecue'],
  ['redvines','red vines'],['cheezit','cheez it'],['cheezits','cheez it'],['drpepper','dr pepper'],['mountaindew','mountain dew']
 ]);
-export const canonicalQuery=q=>{const n=normalize(q);return aliases.get(n)||n};
+// Keep qualifiers such as flavor and size when expanding a brand prefix.
+const prefixes=new Map([
+ ['cokezero','coca cola zero sugar'],['coke zero','coca cola zero sugar'],
+ ['cocacola','coca cola'],['diet coke','diet coca cola'],['redvines','red vines'],
+ ['drpepper','dr pepper'],['mtn dew','mountain dew'],['mountaindew','mountain dew'],
+ ['cheezits','cheez it'],['cheezit','cheez it'],['kitkat','kit kat'],
+ ['naturevalley','nature valley'],['trader joe s','trader joes'],['reese s','reeses'],
+ ['kellogg s','kelloggs'],['hershey s','hersheys'],['coke','coca cola']
+]);
+export function canonicalQuery(q){
+ const n=normalize(q);
+ if(aliases.has(n))return aliases.get(n);
+ for(const [short,full] of prefixes){
+  if(n===short||n.startsWith(short+' ')){
+   let suffix=n.slice(short.length);
+   if(full.endsWith(' sugar'))suffix=suffix.replace(/^ sugar\b/,'');
+   return full+suffix;
+  }
+ }
+ return n;
+}
 // Optimal string alignment: insertion, omission, substitution or a swapped
 // adjacent letter. Small bounds keep short and numeric queries precise.
 export function editDistance(a,b,max=2){
@@ -127,6 +147,9 @@ const brandTerms=['red vines','cheerios','doritos','cheetos','cheez it','coca co
 function brandSuggestion(n){
  if(!n||/\d/.test(n))return n;const words=n.split(' ');let best=null;
  for(const brand of brandTerms){const terms=brand.split(' ');if(words.length<terms.length){if(words.length===1&&n.length>=6&&editDistance(n,brand.replace(/ /g,''),1)<=1&&(!best||best.d>1))best={d:1,q:brand};continue;}
+  if(terms.length>1&&words[0].length>=6&&editDistance(words[0],brand.replace(/ /g,''),1)<=1){
+   if(!best||best.d>1)best={d:1,q:[brand,...words.slice(1)].join(' ')};
+  }
   const part=words.slice(0,terms.length),a=part.join(' '),b=brand;
   if(a===b)return n;
   const max=a.length>=7?2:a.length>=4?1:0;if(!max)continue;
@@ -170,7 +193,17 @@ export function matchBranded(foods,q){
  });
  const exact=(!barcode&&terms.length>1)?hits.filter(phrase):[];
  const near=!barcode&&!hits.length?candidates.map(f=>[f,Math.max(-1,...fields(f).map(n=>fuzzy(n)?.score??-1))]).filter(x=>x[1]>=0).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[];
- return (exact.length?exact:hits.length?hits:near).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
+ const unique=(exact.length?exact:hits.length?hits:near).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
+ // Deduplicate in source order before ranking so USDA wins matching UPCs.
+ if(barcode||!hits.length)return unique;
+ const rank=f=>{
+  const name=normalize(f.name);
+  if(name===query)return 4;
+  if(name.startsWith(query+' '))return 3;
+  if((' '+name+' ').includes(' '+query+' '))return 2;
+  return normalize(f.brand||'')===query?1:0;
+ };
+ return unique.sort((a,b)=>rank(b)-rank(a));
 }
 
 export function needsBrandedLookup(local,q){

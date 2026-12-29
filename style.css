@@ -82,3 +82,30 @@ dialog.search-mode[open]{
 .search-mode .display-basis{flex:0 0 auto;border-bottom:1px solid var(--line)}
 .food-row .value{white-space:normal;text-align:right;flex:0 0 auto;max-width:45%;overflow-wrap:anywhere}
 .food-row>div:first-child{min-width:0}
+
+.quick-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);padding-right:6px}
+.quick-row .food-row,.search-mode #search-scroll .quick-row .food-row:first-of-type{border:0;flex:1;min-width:0}
+.quick-button{flex:none;background:var(--pale);color:var(--green);border-radius:12px;padding:0 10px;min-height:44px;font-size:14px;font-weight:650}
+.quick-row .rate{color:var(--green)}
+#portion-form .two{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+#portion-form .form-field{margin:0 0 12px;min-width:0}
+#portion-form select{max-width:100%;text-overflow:ellipsis}
+#amount-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.amount-option{font-size:14px;font-weight:600;border-radius:10px;background:var(--surface);padding:0;min-height:44px}
+.amount-option:active,.quick-button:active{background:var(--green);color:var(--green-ink)}
+.display-basis select,.date-input,.tabs button,.hist-row{min-height:44px}
+@media(max-width:540px){
+ .date-input{font-size:16px;padding:6px;min-width:0}
+ .date-select{min-width:0}
+ .datebar .icon-button{flex:none}
+ .shell{padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right))}
+ dialog[open]:not(.search-mode){position:fixed;inset:auto 0 max(0px,calc(100dvh - var(--visual-height,100dvh) - var(--visual-top,0px)));max-height:calc(var(--visual-height,100dvh) - max(12px,env(safe-area-inset-top)));overscroll-behavior:contain}
+ #qty{scroll-margin-block:76px}
+ .preview-macros{line-height:1.5}
+}
+@media(display-mode:standalone){
+ body{-webkit-tap-highlight-color:transparent}
+ button:active{opacity:.78}
+}
+.quick-button small{display:block;margin-top:2px;font-size:12px;font-weight:500}
+.quick-button{min-width:78px;padding-block:7px}

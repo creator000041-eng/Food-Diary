@@ -43,6 +43,12 @@ assert.equal(suggestSearch('red vens',searchLocal(rows,[],'red vens')),'red vine
 assert.equal(suggestSearch('redvins',searchLocal(rows,[],'redvins')),'red vines');
 assert.equal(suggestSearch('red wine',searchLocal(rows,[],'red wine')),'red wine');
 assert.equal(canonicalQuery('coke zero'),'coca cola zero sugar');
+assert.equal(canonicalQuery("Coke Zero Sugar Cherry"),"coca cola zero sugar cherry");
+assert.equal(canonicalQuery("Reese’s cups"),"reeses cups");
+assert.equal(suggestSearch("redvins twists"),"red vines twists");
+assert.equal(suggestSearch("red vines twists"),"red vines twists");
+assert.equal(canonicalQuery("mtn dew zero"),"mountain dew zero");
+assert.equal(matchBranded([...matches].reverse(),"red vines original red twists")[0].id,"usda:2047069");
 assert.equal(needsBrandedLookup(searchLocal(rows,[],'coke zero'),'coke zero'),true);
 assert.equal(needsBrandedLookup(searchLocal(rows,[],'banana'),'banana'),false);
 assert.equal(searchLocal(rows,[],'zzzzqq').length,0);
