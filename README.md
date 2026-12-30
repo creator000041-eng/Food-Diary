@@ -1,6 +1,6 @@
 # Food Diary — v0.6
 
-A mobile-first, local-only food diary. It is deliberately a small first
+A mobile-first, local-first food diary. It is deliberately a small first
 milestone, not a diet recommendation engine. No account is required by the
 app itself. No default calorie targets, ads, analytics or paid AI.
 
@@ -21,8 +21,9 @@ app itself. No default calorie targets, ads, analytics or paid AI.
 - Log by weight or a measured USDA portion; edit, remove, mark favorites,
   add custom food by label, see daily history, copy the prior day's foods.
 - Backup and restore JSON. Do not clear browser/app data without a backup.
-  No device sync yet. The app sends only food search queries to food sources
-  (and the USDA key to USDA). Logs, custom foods and favorites stay local.
+  [Optional encrypted device sync](cloud/README.md) uses a personal Cloudflare Worker.
+  Logs, custom foods and favorites stay local until explicitly connected.
+  Food sources receive search queries and USDA receives its API key.
 - No promise of exact coverage for every product. Compare the record with
   the nutrition label. Unknown macros are not assumed zero.
 - iPhone Safari: Share > Add to Home Screen > Open as Web App. The manifest

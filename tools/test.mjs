@@ -82,3 +82,4 @@ assert.ok(app.includes('search-display-unit'));
 assert.ok(!/['\x22>]\s*kcal\b/i.test(app));
 for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');
+await import('./test-sync.mjs');

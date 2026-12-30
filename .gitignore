@@ -3,3 +3,6 @@
 .DS_Store
 Food-Diary-*.json
 .env*
+
+.wrangler/
+.dev.vars*

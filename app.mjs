@@ -1,4 +1,5 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=15';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=16';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=16';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -13,8 +14,106 @@ function foodDisplay(f){
  return {value:fmt(n,digits)+' Cal / '+p.label,detail:p.detail,fallback:p.fallback,calories:fmt(n,digits)+' Cal'};
 }
 function warning(msg){const w=$('#storage-warning');w.hidden=false;w.textContent=msg}
-try{let raw=localStorage.getItem(KEY);if(raw)state=validateState(JSON.parse(raw))}catch(e){saveOK=false;warning('Stored diary could not be opened. Export any existing data before resetting. New edits are not being saved.')}
-function save(){if(!saveOK)return false;try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
+let link=null,stored=null,controller=null,syncTimer,statusText='Waiting to sync';
+function status(message){
+ statusText=message;
+ const label=$('#sync-status');
+ if(label)label.textContent=message;
+}
+function persist(diary,config){
+ const raw=JSON.stringify(config?{...diary,sync:config}:diary);
+ if((link||config)&&localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
+ localStorage.setItem(KEY,raw);
+ stored=raw;
+}
+function scheduleSync(){
+ clearTimeout(syncTimer);
+ if(link)syncTimer=setTimeout(()=>syncDiary(),1000);
+}
+async function syncDiary(manual=false){
+ if(!link||!saveOK||controller||(!manual&&(document.hidden||dialog.open||document.querySelector('.diary-card.dragging'))))return;
+ if(!navigator.onLine){status('Offline · saved locally');return}
+ const config=link,snapshot=stored;
+ if(localStorage.getItem(KEY)!==stored){status('Diary changed in another tab. Reload first.');return}
+ if(!snapshot||JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(snapshot)))){
+  status('Save or export local changes before syncing.');return;
+ }
+ const active=()=>config===link&&snapshot===stored&&localStorage.getItem(KEY)===snapshot&&
+  (manual?!!$('#sync-status'):!dialog.open)&&!controller.signal.aborted;
+ controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),20000);
+ status('Syncing…');
+ try{
+  const result=await exchange(config,JSON.parse(JSON.stringify(state)),active,controller.signal,conflicts=>{
+   if(!manual)return;
+   const names=conflicts.slice(0,3).join(', ');
+   const pick=prompt('Conflicting edits ('+conflicts.length+'): '+names+'. Type local or cloud to choose which version to keep for all conflicts. Cancel to leave both copies untouched.');
+   return ['local','cloud'].includes(pick)?pick:null;
+  });
+  if(!result||!active()){status('Waiting to sync');return}
+  const changed=JSON.stringify(state)!==JSON.stringify(result.diary);
+  if(changed||config!==result.config){
+   persist(result.diary,result.config);
+   state=result.diary;link=result.config;
+   if(changed){matchCache=null;render()}
+  }
+  status('Synced at '+new Date().toLocaleTimeString());
+ }catch(err){
+  if(config===link)status(err.name==='Error'?err.message:'Sync paused. Check connection and device storage.');
+ }finally{
+  clearTimeout(timer);controller=null;
+ }
+}
+function syncSettings(){
+ const panel=document.createElement('section');
+ panel.className='card';
+ panel.innerHTML='<h3>Device sync</h3>';
+ body.prepend(panel);
+ if(link){
+  const label=document.createElement('p');label.id='sync-status';label.role='status';
+  label.textContent=statusText;
+  const buttons=document.createElement('div');buttons.className='actions';
+  buttons.append(action('Sync now',()=>syncDiary(true)),action('Disconnect',()=>{
+   if(!confirm('Stop syncing here? Your local diary and encrypted cloud copy will remain.'))return;
+   try{persist(state,null)}catch{status('Could not disconnect. Reload and try again.');return}
+   link=null;controller?.abort();settings();
+  }));
+  panel.append(label,buttons);
+  return;
+ }
+ panel.innerHTML+='<p>Off · saved on this device</p><details class="source-info"><summary>Set up encrypted sync</summary><p>Connect both devices to your own <a href="https://github.com/creator000041-eng/Food-Diary/blob/main/cloud/README.md" target="_blank" rel="noopener noreferrer">free Cloudflare Worker</a>. Sync combines entries, favorites and custom foods. Edits and deletions sync too. Back up both devices first. Keep your pairing code private.</p><details><summary>First device setup</summary><button type="button" id="generate" class="secondary wide">Generate pairing code</button><div id="pair-info" hidden><p>Save the pairing code below in a password manager. Enter only the server token as ACCESS_TOKEN in Cloudflare.</p><label class="form-field"><span>Server token</span><input readonly id="server-token"></label><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/creator000041-eng/Food-Diary" target="_blank" rel="noopener noreferrer">Deploy to Cloudflare</a></div></details><label class="form-field"><span>Worker URL</span><input type="url" id="sync-url" placeholder="https://…workers.dev" autocomplete="off"></label><label class="form-field"><span>Pairing code</span><input id="sync-code" type="password" autocomplete="off"></label><button class="primary wide" id="connect">Enable encrypted sync</button><p role="alert" id="sync-error"></p></details>';
+ $('#generate').onclick=async()=>{
+  const field=$('#sync-code');
+  if(field.value&&!confirm('Replace the code in this form? This will not unlock an existing diary.'))return;
+  const code=newCode();
+  field.type='text';field.value=code;
+  $('#server-token').value=(await credentials(code)).token;
+  $('#pair-info').hidden=false;
+  $('#generate').hidden=true;
+  field.readOnly=true;
+ };
+ $('#connect').onclick=async()=>{
+  const code=$('#sync-code').value.trim(),error=$('#sync-error');
+  try{
+   const url=endpoint($('#sync-url').value);
+   if(!saveOK)throw Error('Restore your local diary first.');
+   await credentials(code);
+   if(!panel.isConnected||!confirm('Merge this diary with the encrypted cloud copy and automatically sync future changes?'))return;
+   const config={url,code};
+   persist(state,config);link=config;settings();syncDiary(true);
+  }catch(e){error.textContent=e.name==='Error'?e.message:'Check the Worker URL and available device storage.'}
+ };
+}
+
+try{
+ stored=localStorage.getItem(KEY);
+ if(stored){
+  const raw=JSON.parse(stored);
+  state=validateState(raw);
+  link=raw.sync??null;
+ }
+}catch(e){saveOK=false;warning('Stored diary could not be opened. Export any existing data before resetting. New edits are not being saved.')}
+function save(){if(!saveOK)return false;try{persist(state,link);scheduleSync();return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
 function toast(msg){let n=$('#toast');n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
@@ -417,10 +516,28 @@ function openCustom(){
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 function settings(){
- modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods and favorites live in this browser. They never upload to a diary server. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
+ modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods and favorites live in this browser. Optional sync sends an encrypted copy to your Worker. The USDA key stays local. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
+ syncSettings();
  $('#key-save').onclick=()=>{try{const k=$('#api-key').value.trim();if(k)localStorage.setItem(KEY_API,k);else localStorage.removeItem(KEY_API);toast('Key saved on this device')}catch{toast('This browser could not store the key.')}};
- $('#export').onclick=backup;$('#restore').onclick=()=>$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' entries from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
+ $('#export').onclick=backup;$('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' entries from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
 }
+dialog.addEventListener('close',scheduleSync);
+window.addEventListener('online',scheduleSync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleSync()});
+window.addEventListener('storage',ev=>{
+ if(ev.key!==KEY||!ev.newValue)return;
+ try{
+  const next=JSON.parse(ev.newValue);
+  if(!link&&!next.sync)return;
+  if(dialog.open||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
+   warning('Diary changed in another tab. Reload before editing.');return;
+  }
+  controller?.abort();state=validateState(next);stored=ev.newValue;link=next.sync??null;
+  matchCache=null;render();
+ }catch{warning('Could not refresh this diary. Reload before editing.')}
+});
+setInterval(()=>syncDiary(),60000);
+scheduleSync();
 $('#add-any').onclick=openSearch;
 $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
 render();
