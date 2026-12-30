@@ -137,6 +137,3 @@ dialog.search-mode[open]{
 .diary-card .food-row{position:relative;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 .toast:has(.undo){padding:3px 8px 3px 18px}
 .undo{min-height:44px;padding:0 14px;margin-left:16px;font-weight:700;background:transparent;text-decoration:underline}
-@media(prefers-reduced-motion:no-preference){
- .diary-card:not(.dragging) .food-row{transition:transform .16s ease-out}
-}

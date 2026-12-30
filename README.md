@@ -91,5 +91,5 @@ amount buttons to set a fresh quantity in that unit. Serving-only foods
 stay serving-only. Search recognizes compact brand names with qualifiers
 and ranks exact product names first after deduplication.
 
-Swipe left across a daily food card to delete it. Tap Undo within seven seconds
+Flick left or drag a daily food card about 40% of the way across to delete it. Tap Undo within seven seconds
 to restore the entry, or tap a card to edit it and access Remove entry.

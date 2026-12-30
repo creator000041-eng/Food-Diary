@@ -1,4 +1,4 @@
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=14';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=15';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -56,6 +56,7 @@ function removeCard(entry){
  notice.append(undo);
  clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>notice.hidden=true,7000);
+ return true;
 }
 
 function diaryCard(entry){
@@ -65,38 +66,79 @@ function diaryCard(entry){
  const remove=document.createElement('span');
  remove.className='swipe-delete';remove.textContent='Delete';remove.setAttribute('aria-hidden','true');
  card.append(remove,row);
- let start=null,dragged=false;
+ let start=null,dragged=false,settling;
+ const reduced=()=>!row.animate||matchMedia('(prefers-reduced-motion: reduce)').matches;
  function reset(){
+  if(!start)return;
   start=null;
-  card.classList.remove('dragging','ready');
+  card.classList.remove('ready');
+  const from=row.style.transform;
   row.style.removeProperty('transform');
+  if(!from||reduced()){card.classList.remove('dragging');return}
+  settling=row.animate([{transform:from},{transform:'translateX(0)'}],
+   {duration:185,easing:'cubic-bezier(.18,.8,.25,1)'});
+  settling.onfinish=()=>card.classList.remove('dragging');
  }
  row.onpointerdown=ev=>{
   if(!ev.isPrimary||ev.button!==0)return;
+  settling?.cancel();
+  card.classList.remove('dragging');
   dragged=false;
-  start={id:ev.pointerId,x:ev.clientX,y:ev.clientY,threshold:Math.min(155,card.clientWidth*.4)};
+  start={id:ev.pointerId,x:ev.clientX,y:ev.clientY,width:card.clientWidth,
+   peak:0,samples:[[ev.timeStamp,0]]};
   row.setPointerCapture(ev.pointerId);
  };
+ function motion(ev){
+  const dx=start.x-ev.clientX,dy=Math.abs(start.y-ev.clientY);
+  const {samples,width}=start;
+  // Only recent travel counts as a flick. A pause clears momentum.
+  samples.push([ev.timeStamp,dx]);
+  while(samples.length>1&&ev.timeStamp-samples[0][0]>90)samples.shift();
+  const [time,position]=samples[0];
+  const speed=(dx-position)/Math.max(16,ev.timeStamp-time);
+  start.peak=Math.max(start.peak,dx);
+  const reversing=start.peak-dx>12;
+  const threshold=Math.min(150,width*.38);
+  const flick=dx>=Math.min(80,width*.22)&&speed>=.75;
+  const commit=!reversing&&dx>dy*1.5&&(dx>=threshold||flick);
+  return {dx,dy,speed,commit};
+ }
  row.onpointermove=ev=>{
   if(!start||ev.pointerId!==start.id)return;
-  const dx=start.x-ev.clientX,dy=Math.abs(start.y-ev.clientY);
+  const {dx,dy,commit}=motion(ev);
   if(!dragged){
-   if(Math.max(Math.abs(dx),dy)<10)return;
-   if(dx<dy*1.4||dx<=0){reset();return}
+   if(Math.max(Math.abs(dx),dy)<7)return;
+   if(dx<dy*1.5||dx<=0){reset();return}
    dragged=true;
    card.classList.add('dragging');
   }
   row.style.transform='translateX(-'+Math.max(0,dx)+'px)';
-  card.classList.toggle('ready',dx>=start.threshold);
+  card.classList.toggle('ready',commit);
  };
  row.onpointerup=ev=>{
   if(!start||ev.pointerId!==start.id)return;
-  const dx=start.x-ev.clientX;
-  const commit=dragged&&dx>=start.threshold&&dx>Math.abs(start.y-ev.clientY)*1.4;
-  reset();
-  if(commit)removeCard(entry);
+  const {dx,speed,commit}=motion(ev);
+  if(!dragged||!commit){reset();return}
+  const {width}=start;
+  start=null;
+  const height=card.offsetHeight;
+  const index=Array.from(card.parentNode.querySelectorAll('.diary-card:not(.departing)')).indexOf(card);
+  // Save immediately, then animate a non-interactive placeholder in the new list.
+  if(!removeCard(entry)||reduced())return;
+  const log=$('#food-log');
+  card.inert=true;
+  card.classList.add('ready');
+  card.classList.add('departing');
+  log.insertBefore(card,log.children[index]??null);
+  const duration=Math.max(95,Math.min(175,(width-dx)/Math.max(1.2,speed)));
+  row.animate([{transform:'translateX(-'+dx+'px)'},{transform:'translateX(-100%)'}],
+   {duration,easing:'cubic-bezier(.25,.5,.65,1)',fill:'forwards'});
+  const collapse=card.animate([{height:height+'px',opacity:1,marginBottom:'0px'},
+   {height:'0px',opacity:0,marginBottom:'-8px'}],
+   {delay:duration*.45,duration:155,easing:'ease-out',fill:'forwards'});
+  collapse.onfinish=()=>card.remove();
  };
- row.onpointercancel=row.onlostpointercapture=reset;
+ row.onpointercancel=row.onlostpointercapture=ev=>{if(start?.id===ev.pointerId)reset()};
  row.addEventListener('click',ev=>{
   if(dragged&&ev.detail){ev.stopImmediatePropagation();ev.preventDefault()}
  },true);
