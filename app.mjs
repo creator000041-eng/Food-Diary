@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=50';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=50';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=51';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=51';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -721,7 +721,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=50');
+  const {decode}=await import('./decoder.mjs?v=51');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -1209,6 +1209,12 @@ $('#add-any').onclick=openSearch;
 $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
 render();
 fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.','catalog')});
+function reloadStateSaved(){
+ try{
+  const saved=stored?validateState(JSON.parse(stored)):blank();
+  return saveOK&&JSON.stringify(saved)===JSON.stringify(state);
+ }catch{return false}
+}
 if('serviceWorker' in navigator&&window.isSecureContext){
  const workers=navigator.serviceWorker;
  const version=Number(new URL(import.meta.url).searchParams.get('v'));
@@ -1219,11 +1225,10 @@ if('serviceWorker' in navigator&&window.isSecureContext){
   if(controller||!$('#toast').hidden||document.querySelector('.diary-card.dragging')){
    reloadTimer=setTimeout(applyUpdate,1500);return;
   }
-  try{
-   const saved=stored?validateState(JSON.parse(stored)):blank();
-   if(JSON.stringify(saved)!==JSON.stringify(state))return;
-  }catch{return}
-  reloadPage();
+  if(!reloadStateSaved())return;
+  reloadPage(()=>newer&&!document.hidden&&!modalOpen()&&navigator.onLine&&
+   !controller&&$('#toast').hidden&&!document.querySelector('.diary-card.dragging')&&reloadStateSaved(),
+   ()=>{reloadTimer=setTimeout(applyUpdate,1500)});
  }
  function checkVersion(){
   workers.controller?.postMessage('version');
@@ -1253,13 +1258,22 @@ if('serviceWorker' in navigator&&window.isSecureContext){
 
 // Display confirmation only after a real reload, not on every app launch.
 const RELOAD_MARKER='food-diary:reload-start';
-function reloadPage(){
+function reloadPage(canReload,onCancel){
  const root=document.documentElement;
- if(root.classList.contains('reload-leaving'))return;
+ if(root.classList.contains('reload-leaving'))return false;
  root.classList.remove('reload-arriving');
  root.classList.add('reload-leaving');
- try{sessionStorage.setItem(RELOAD_MARKER,String(Date.now()))}catch{}
- setTimeout(()=>location.reload(),matchMedia('(prefers-reduced-motion: reduce)').matches?0:185);
+ setTimeout(()=>{
+  // A user can open an editor or a save can fail during the fade.
+  if(!canReload()){
+   root.classList.remove('reload-leaving');
+   onCancel();
+   return;
+  }
+  try{sessionStorage.setItem(RELOAD_MARKER,String(Date.now()))}catch{}
+  location.reload();
+ },matchMedia('(prefers-reduced-motion: reduce)').matches?0:185);
+ return true;
 }
 function showReloadFeedback(){
  let requested=false;
@@ -1309,10 +1323,7 @@ function enablePullRefresh(){
  }
  function release(){
   settle();
-  try{
-   const saved=stored?validateState(JSON.parse(stored)):blank();
-   if(!saveOK||JSON.stringify(state)!==JSON.stringify(saved))throw Error();
-  }catch{
+  if(!reloadStateSaved()){
    indicator.hidden=true;
    toast('Unsaved changes · reload skipped');
    return;
@@ -1333,7 +1344,13 @@ function enablePullRefresh(){
   indicator.setAttribute('aria-label','Reloading');
   arrow.style.removeProperty('transform');
   arrow.style.opacity=1;
-  reloadPage();
+  const cancelReload=()=>{
+   busy=false;indicator.classList.remove('reloading','ready');
+   indicator.hidden=true;indicator.setAttribute('aria-label','Pull to reload');
+   if(!reloadStateSaved())toast('Unsaved changes · reload skipped');
+  };
+  if(reloadPage(()=>!modalOpen()&&reloadStateSaved()&&
+   (navigator.onLine||!!navigator.serviceWorker?.controller),cancelReload)===false)cancelReload();
  }
  document.addEventListener('touchstart',ev=>{
   cancel();
