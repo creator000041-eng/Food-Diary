@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
+import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -11,6 +11,17 @@ import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateSta
  assert.deepEqual(searchLocal([],[a,{...a,id:'other',barcode:'0'+a.barcode}],'test twists'),[a]);
  const plain={...a,barcode:undefined};
  assert.equal(searchLocal([],[plain,{...plain,id:'same'},{...plain,id:'different',portions:[]}],'test twists').length,2);
+}
+{
+ const base=fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]);
+ const exact={...base,id:'exact',name:'Twists',brand:'Other'};
+ const regular={...base,id:'regular',name:'Twists, cherry',brand:'Example'};
+ const familiar={...regular,id:'familiar',name:'Twists, lemon'};
+ const other={...familiar,id:'other',brand:'Other'};
+ const history=foodHistory([{food:regular},{food:regular}]);
+ assert.deepEqual(rankResults([other,familiar,regular,exact],'twists',history),[exact,regular,familiar,other]);
+ assert.equal(searchLocal([],[regular],'example')[0].id,'regular');
+ assert.equal(rankResults([{...regular,name:'Apple chips'},{...exact,name:'Apple, raw'}],'apple',history)[0].id,'exact');
 }
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);

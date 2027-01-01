@@ -220,7 +220,8 @@ export function foodHistory(entries){
   counts.set(food.id,(counts.get(food.id)||0)+1);
   foods.set(food.id,food);
  }
- return {counts,foods:[...foods.values()].reverse()};
+ const brands=new Set([...foods.values()].map(f=>normalize(String(f.brand||''))).filter(Boolean));
+ return {counts,brands,foods:[...foods.values()].reverse()};
 }
 const rowIndexes=new WeakMap();
 function indexed(rows){let idx=rowIndexes.get(rows);if(!idx){idx=rows.map(r=>[r,prepareName(r[1]),r[2]==='Survey Foods'?2:0]);rowIndexes.set(rows,idx)}return idx}
@@ -228,7 +229,7 @@ export function searchLocal(rows,extras,q,limit=60,counts=new Map()){
  let query=canonicalQuery(q);if(!query)return [];
  if(/^\d{8,14}$/.test(query))return matchBranded(extras,query).slice(0,limit);
  const uniqueExtras=[...new Map(extras.slice().reverse().map(f=>[f.id,f])).values()].reverse();
- const records=[...uniqueExtras.map(f=>[f,prepareName(f.name),5+Math.min(12,3*Math.log2(1+(counts.get(f.id)||0)))]),...indexed(rows)];
+ const records=[...uniqueExtras.map(f=>[f,prepareName(f.name+(f.brand&&!normalize(f.name).includes(normalize(String(f.brand)))?' '+f.brand:'')),5+Math.min(12,3*Math.log2(1+(counts.get(f.id)||0)))]),...indexed(rows)];
  function getExact(q){const prepared=prepareQuery(q),found=[];for(const [r,info,bonus] of records){const score=exactPrepared(info,prepared);if(score>=0)found.push([score+bonus,r])}return found}
  let exact=getExact(query);
  if(!exact.some(([score])=>score>=45)){const suggestion=brandSuggestion(query);if(suggestion!==query){const corrected=getExact(suggestion);if(corrected.length){query=suggestion;exact=corrected}}}
@@ -313,4 +314,17 @@ export function needsBrandedLookup(local,q){
  const query=canonicalQuery(q);
  if(brandTerms.some(b=>query===b||query.startsWith(b+' ')))return true;
  return !local.some(f=>scoreName(f.name,q)>=45);
+}
+// Stable ordering within each relevance tier retains USDA catalog ranking.
+export function rankResults(foods,query,history){
+ const q=canonicalQuery(query);
+ if(!q||/^\d{8,14}$/.test(q))return foods;
+ const prepared=prepareQuery(q);
+ return foods.map(f=>{
+  const name=normalize(f.name),brand=normalize(String(f.brand||''));
+  const relevance=exactPrepared(prepareName(f.name),prepared);
+  const tier=name===q?4:brand===q?3:relevance>=45?2:relevance>=0?1:0;
+  const count=history.counts.get(f.id)||0;
+  return {f,score:tier*100+Math.min(30,count*4)+(history.brands.has(brand)?2:0)};
+ }).sort((a,b)=>b.score-a.score).map(x=>x.f);
 }

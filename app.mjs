@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=26';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=26';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=27';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=27';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -15,7 +15,16 @@ function foodDisplay(f){
 }
 function warning(msg){const w=$('#storage-warning');w.hidden=false;w.textContent=msg}
 let link=null,stored=null,controller=null,syncTimer,statusText='Waiting to sync';
+function syncIndicator(mode=''){
+ const button=$('#settings-button');
+ button.dataset.sync=mode;
+ button.setAttribute('aria-label','Settings'+(mode==='pending'?', sync pending':mode==='error'?', sync needs attention':''));
+}
 function status(message){
+ if(message.startsWith('Synced at'))syncIndicator();
+ else if(message==='Waiting to sync'||message==='Syncing…'){
+  if(link?.pending)syncIndicator('pending');
+ }else if(link)syncIndicator('error');
  statusText=message;
  const label=$('#sync-status');
  if(label)label.textContent=message;
@@ -23,7 +32,10 @@ function status(message){
 function persist(diary,config){
  const raw=JSON.stringify(config?{...diary,sync:config}:diary);
  if((link||config)&&localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
- localStorage.setItem(KEY,raw);
+ try{localStorage.setItem(KEY,raw)}catch(err){
+  if(err.name!=='QuotaExceededError')throw err;
+  localStorage.removeItem(productKey);localStorage.setItem(KEY,raw);
+ }
  stored=raw;
 }
 function scheduleSync(){
@@ -52,7 +64,8 @@ async function syncDiary(manual=false){
   });
   if(!result||!active()){status('Waiting to sync');return}
   const changed=JSON.stringify(state)!==JSON.stringify(result.diary);
-  if(changed||config!==result.config){
+  if(changed||config!==result.config||config.pending){
+   if(config.pending)result.config={...result.config,pending:false};
    persist(result.diary,result.config);
    state=result.diary;link=result.config;
    if(changed){matchCache=null;render()}
@@ -76,7 +89,7 @@ function syncSettings(){
   buttons.append(action('Sync now',()=>syncDiary(true)),action('Disconnect',()=>{
    if(!confirm('Stop syncing here? Your local diary and encrypted cloud copy will remain.'))return;
    try{persist(state,null)}catch{status('Could not disconnect. Reload and try again.');return}
-   link=null;controller?.abort();settings();
+   link=null;syncIndicator();controller?.abort();settings();
   }));
   panel.append(label,buttons);
   return;
@@ -111,9 +124,14 @@ try{
   const raw=JSON.parse(stored);
   state=validateState(raw);
   link=raw.sync??null;
+  if(link?.pending)syncIndicator('pending');
  }
 }catch(e){saveOK=false;warning('Stored diary could not be opened. Export any existing data before resetting. New edits are not being saved.')}
-function save(){if(!saveOK)return false;try{persist(state,link);scheduleSync();return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
+function save(){if(!saveOK)return false;try{
+ const next=link?{...link,pending:true}:null;
+ persist(state,next);link=next;
+ if(link)status('Waiting to sync');
+ scheduleSync();return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
 function toast(msg){let n=$('#toast');n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
@@ -360,11 +378,17 @@ function quickRow(row,f,last){
  return group;
 }
 function lastPortions(){
- const last=new Map();
+ const last=new Map(),custom=new Map(state.custom.map(f=>[f.id,f]));
  for(const e of state.entries)last.set(e.food.id,e);
+ for(const [id,f] of custom){
+  const e=last.get(id);
+  if(!e)continue;
+  if(e.food.basis===f.basis&&options(f).some(([u,m])=>u===e.unit&&m===e.mult))last.set(id,{...e,food:f});
+  else last.delete(id);
+ }
  return last;
 }
-function recent(){const used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [e.food]}).slice(0,12)}
+function recent(){const custom=new Map(state.custom.map(f=>[f.id,f])),used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [custom.get(e.food.id)??e.food]}).slice(0,12)}
 let stopCamera=()=>{};
 dialog.addEventListener('close',()=>stopCamera());
 window.addEventListener('pagehide',()=>stopCamera());
@@ -385,7 +409,7 @@ $('#scan').onclick=async()=>{
   stopCamera();searchText=code;onlineResults=[];searchStatus='';matchCache=null;
   renderSearch();
   if(!code)$('#query').focus();
-  else if(!localMatches().length)searchOnline(true);
+  else if(!localMatches().length&&!cachedProducts(code).length)searchOnline(true);
  }
  body.querySelector('button').onclick=()=>finish('');
  try{
@@ -393,7 +417,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=26');
+  const {decode}=await import('./decoder.mjs?v=27');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -419,15 +443,22 @@ let matchCache=null,typingTimer=0,paintedQuery=null,paintedSignature=null;
 function localMatches(){
  if(!searchText.trim())return [];
  if(matchCache?.q===searchText&&matchCache.rows===rows)return matchCache.results;
- const results=searchLocal(rows,[...state.custom,...state.favorites,...historyIndex.foods],searchText,55,historyIndex.counts);matchCache={q:searchText,rows,results};return results;
+ const results=searchLocal(rows,[...state.custom,...state.favorites,...historyIndex.foods.filter(f=>!historyIndex.customIds.has(f.id))],searchText,55,historyIndex.counts);matchCache={q:searchText,rows,results};return results;
 }
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
 function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
 function renderSearch(){
- historyIndex={...foodHistory(state.entries),last:lastPortions()};
+ historyIndex={...foodHistory(state.entries),last:lastPortions(),customIds:new Set(state.custom.map(f=>f.id))};
  modal('Add food',true);paintedQuery=null;paintedSignature=null;
  body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" autocapitalize="none" autocorrect="off" spellcheck="false" type="search" placeholder="Food or barcode" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" aria-label="Search all foods" id="online-search">Search</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
+ // Dismiss the search keyboard on an intentional vertical drag, never on a tap.
+ const scroll=$('#search-scroll'),query=$('#query');
+ let startY;
+ scroll.addEventListener('touchstart',e=>{startY=e.touches[0].clientY},{passive:true});
+ scroll.addEventListener('touchmove',e=>{
+  if(document.activeElement===query&&Math.abs(e.touches[0].clientY-startY)>16)query.blur();
+ },{passive:true});
  $('#query').oninput=e=>{
   searchText=e.target.value;resetSearchRequest();onlineResults=[];searchStatus='';matchCache=null;
   // Let users finish a keystroke before computing approximate matches.
@@ -435,7 +466,7 @@ function renderSearch(){
   typingTimer=setTimeout(()=>{
    updateSearch();
    const q=resolvedSearch();
-   if(rows.length&&q.length>=3&&!( /^\d{8,14}$/.test(q)&&localMatches().length)&&needsBrandedLookup(localMatches(),q)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),1250);
+   if(rows.length&&q.length>=3&&!(/^\d{8,14}$/.test(q)&&localMatches().length)&&!cachedProducts(q).length&&needsBrandedLookup(localMatches(),q)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),620);
   },100);
  };
  $('#search-display-unit').onchange=e=>{setDisplayUnit(e.target.value);updateSearch()};
@@ -470,11 +501,12 @@ function updateSearch(){
  const corrected=q?resolvedSearch():'';
  const correction=corrected&&corrected!==q.toLowerCase().trim()?'Results for “'+corrected+'”. ':'';
  const message=(correction+searchStatus).trim();
+ const remote=q&&!onlineResults.length?cachedProducts(corrected):onlineResults;
  const last=historyIndex.last;
- $('#new-custom').textContent=/^\d{8,14}$/.test(q)&&!localMatches().length&&!onlineResults.length?'+ Add this barcode':'+ Create custom food';
+ $('#new-custom').textContent=/^\d{8,14}$/.test(q)&&!localMatches().length&&!remote.length?'+ Add this barcode':'+ Create custom food';
  const savedIds=new Set(q?[]:state.favorites.map(f=>f.id));
  const list=q?localMatches():[...new Map([...recent(),...state.favorites.slice(0,12),...state.custom.slice(0,12)].map(f=>[f.id,f])).values()];
- const seen=new Set(list.flatMap(f=>[f.id,foodKey(f)])),products=onlineResults.filter(f=>{
+ const seen=new Set(list.flatMap(f=>[f.id,foodKey(f)])),products=remote.filter(f=>{
   const key=foodKey(f);
   if(seen.has(f.id)||seen.has(key))return false;
   seen.add(key);seen.add(f.id);return true;
@@ -489,8 +521,9 @@ function updateSearch(){
  const fragment=document.createDocumentFragment();
  const direct=q?list.filter(f=>scoreName(f.name,corrected)>=0):list;
  const similar=q?list.filter(f=>scoreName(f.name,corrected)<0):[];
- const ordered=q&&products.length&&needsBrandedLookup(list,corrected)
+ const merged=q&&products.length&&needsBrandedLookup(list,corrected)
   ?[...products,...direct,...similar]:[...direct,...products,...similar];
+ const ordered=q?rankResults(merged,corrected,historyIndex):merged;
  const expanded=!changedQuery&&result.dataset.expanded==='true';
  const limit=q&&!expanded?5:ordered.length;
  result.dataset.expanded=String(expanded);
@@ -519,6 +552,23 @@ function updateSearch(){
  }
  result.replaceChildren(fragment);paintedQuery=q;paintedSignature=signature;
  restoreScroll();
+}
+// Keep only matched public products. Never cache keys, URLs or diary records.
+const productKey='food-diary:products-v1',ttl=7*86400000;
+let productsCache=[];
+try{
+ const saved=JSON.parse(localStorage.getItem(productKey)||'[]');
+ productsCache=saved.filter(x=>x.until>Date.now()&&typeof x.q==='string'&&Array.isArray(x.items)&&x.items.every(validFood)).slice(0,24);
+}catch{}
+function cachedProducts(q){
+ const matches=productsCache.filter(x=>x.until>Date.now()&&x.q===q);
+ return matchBranded(matches.flatMap(x=>x.items).sort((a,b)=>Number(b.id.startsWith('usda:'))-Number(a.id.startsWith('usda:'))),q);
+}
+function rememberProducts(source,q,items){
+ if(!items.length)return;
+ productsCache=[{source,q,items:items.slice(0,8),until:Date.now()+ttl},
+  ...productsCache.filter(x=>x.until>Date.now()&&(x.q!==q||x.source!==source))].slice(0,24);
+ try{localStorage.setItem(productKey,JSON.stringify(productsCache))}catch{}
 }
 function apiKey(){try{return localStorage.getItem(KEY_API)||'DEMO_KEY'}catch{return 'DEMO_KEY'}}
 async function lookup(source,q,matchQuery=q){
@@ -554,7 +604,7 @@ async function searchOnline(all=true){
     const parts=q.split(' ').filter(w=>w.length>=4).sort((a,b)=>b.length-a.length);
     if(parts.length>1)found=await lookup(source,parts[0],q);
    }
-   results.set(source,found)
+   rememberProducts(source,q,found);results.set(source,found)
   }catch(e){failed.push(source)}
   if(epoch!==searchEpoch)return;
   onlineResults=matchBranded([...(results.get('fdc')||[]),...(results.get('off')||[])],q);updateSearch();
@@ -577,6 +627,10 @@ function openFood(f,e=null,last=null){
  let amount=initial?.qty??preferred.qty;
  let weight=amount*opts[defaultOption][1];
  body.innerHTML='<div class="portion-heading"><h3>'+escape(f.name)+'</h3><p class="small" id="basis-summary"></p></div><form id="portion-form"><div class="two"><label class="form-field"><span>Amount</span><input required type="number" id="qty" step="any" min="0.001" max="100000" inputmode="decimal" value="'+(initial?.qty??preferred.qty)+'"></label><label class="form-field"><span>Unit</span><select id="unit">'+opts.map(([n,w],i)=>'<option value="'+i+'" '+(i===defaultOption?'selected':'')+'>'+escape(n==='Ounces'?'Ounces (weight)':n)+(f.basis==='100g'&&i>1?' ('+fmt(w,1)+' g)':'')+'</option>').join('')+'</select></label></div><div id="amount-options" role="group" aria-label="Set amount"></div><div class="mini-total" id="preview-nutrition" aria-live="polite"></div><div class="actions"><button class="primary" type="submit">'+(e?'Save changes':'Log food')+'</button><button type="button" id="favorite" class="secondary"></button></div></form><p class="result-note" id="food-details"></p>';
+ $('#qty').addEventListener('focus',event=>{
+  const field=event.target;
+  requestAnimationFrame(()=>{if(document.activeElement===field)field.select()});
+ });
  const picker=$('#unit');
  // Keep stored option indices stable while grouping cup choices near grams.
  const cups=Array.from(picker.options).filter(opt=>isCup(opts[Number(opt.value)][0]));
@@ -651,12 +705,15 @@ function openFood(f,e=null,last=null){
  fav.onclick=()=>{if(state.favorites.some(x=>x.id===f.id)){state.favorites=state.favorites.filter(x=>x.id!==f.id)}else state.favorites.unshift(f);save();favLabel()};
  $('#portion-form').onsubmit=ev=>{ev.preventDefault();const qty=amount,[unit,mult]=opts[Number($('#unit').value)];try{nutrients(f,qty,mult)}catch(err){toast(err.message);return}const item={id:e?.id??unique(),date:e?.date??date,meal:e?.meal??legacyMeal,food:f,qty,mult,unit};storeEntry(item,!!e)};
  if(e){let remove=action('Remove entry',()=>{if(!confirm('Remove this food from the diary?'))return;dialog.close();tab='diary';removeCard(e)},'danger wide');remove.style.marginTop='15px';body.append(remove)}
- else body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
+ else{
+  if(state.custom.some(x=>x.id===f.id))body.append(action('Edit custom food',()=>openCustom('',f),'text-button wide'));
+  body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
+ }
 }
-function openCustom(query=''){
- const code=/^\d{8,14}$/.test(query)?query:'';
- modal('Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
- if(code){
+function openCustom(query='',original=null){
+ const code=original?.barcode||(/^\d{8,14}$/.test(query)?query:'');
+ modal(original?'Edit custom food':'Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
+ if(code||original){
   const label=document.createElement('label');
   label.className='form-field';
   label.innerHTML='<span>Barcode</span><input id="custom-code" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14">';
@@ -669,15 +726,31 @@ function openCustom(query=''){
   field.previousElementSibling.textContent=field.required?'Serving weight (g, required for cups)':'Serving weight (g, optional)';
  };
  $('#cup-grams').oninput=$('#basis').onchange=requireWeight;
- $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:'custom:'+unique(),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);const barcode=$('#custom-code')?.value;
+ if(original){
+  $('#custom-name').value=original.name;
+  $('#basis').value=original.basis;
+  $('#serving-grams').value=original.portions.find(([u])=>u==='1 serving')?.[1]??'';
+  $('#cup-grams').value=original.portions.find(([u])=>u==='1 cup')?.[1]??'';
+  original.n.forEach((v,i)=>$('#n'+i).value=v??'');
+  $('#custom-form button').textContent='Save changes';
+  body.querySelector('.result-note').textContent='Past entries stay unchanged.';
+  requireWeight();
+ }
+ $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:original?.id??('custom:'+unique()),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);const barcode=$('#custom-code')?.value;
   if(barcode){
    food.barcode=barcode;
-   if(state.custom.some(x=>foodKey(x)===foodKey(food))){alert('This barcode is already saved.');return}
+   if(state.custom.some(x=>x.id!==food.id&&foodKey(x)===foodKey(food))){alert('This barcode is already saved.');return}
+  }
+  if(original){
+   const before=state,replace=x=>x.id===food.id?food:x;
+   state={...state,custom:state.custom.map(replace),favorites:state.favorites.map(replace)};
+   if(!save()){state=before;alert('Could not save custom food.');return}
+   matchCache=null;render();openFood(food,null,lastPortions().get(food.id));return;
   }
   state.custom.unshift(food);
   if(!save()){state.custom.shift();alert('Could not save custom food.');return}
   matchCache=null;openFood(food)};
- body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
+ body.append(original?action('Cancel',()=>openFood(original),'text-button wide'):action('Back to search',()=>renderSearch(),'text-button wide'));
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 function settings(){
@@ -698,6 +771,7 @@ window.addEventListener('storage',ev=>{
    warning('Diary changed in another tab. Reload before editing.');return;
   }
   controller?.abort();state=validateState(next);stored=ev.newValue;link=next.sync??null;
+  syncIndicator(link?.pending?'pending':'');
   matchCache=null;render();
  }catch{warning('Could not refresh this diary. Reload before editing.')}
 });
@@ -707,7 +781,47 @@ $('#add-any').onclick=openSearch;
 $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
 render();
 fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.')});
-if('serviceWorker' in navigator&&(window.isSecureContext))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&window.isSecureContext){
+ const workers=navigator.serviceWorker;
+ const version=Number(new URL(import.meta.url).searchParams.get('v'));
+ let newer=false,lastCheck=Date.now(),reloadTimer;
+ function applyUpdate(){
+  clearTimeout(reloadTimer);
+  if(!newer||document.hidden||dialog.open||!saveOK||!navigator.onLine)return;
+  if(controller||!$('#toast').hidden||document.querySelector('.diary-card.dragging')){
+   reloadTimer=setTimeout(applyUpdate,1500);return;
+  }
+  try{
+   const saved=stored?validateState(JSON.parse(stored)):blank();
+   if(JSON.stringify(saved)!==JSON.stringify(state))return;
+  }catch{return}
+  location.reload();
+ }
+ function checkVersion(){
+  workers.controller?.postMessage('version');
+ }
+ workers.addEventListener('message',event=>{
+  if(event.source===workers.controller&&event.data?.foodDiaryVersion>version){
+   newer=true;applyUpdate();
+  }
+ });
+ workers.addEventListener('controllerchange',checkVersion);
+ dialog.addEventListener('close',()=>setTimeout(applyUpdate,300));
+ workers.register('./sw.js',{updateViaCache:'none'}).then(registration=>{
+  checkVersion();
+  function check(){
+   if(document.hidden||!navigator.onLine)return;
+   if(newer){applyUpdate();return}
+   if(Date.now()-lastCheck<60000)return;
+   lastCheck=Date.now();
+   registration.update().catch(()=>{});
+  }
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('online',check);
+  setInterval(check,30*60000);
+ }).catch(()=>{});
+}
+
 // Reload the document on release. The normal startup path handles sync.
 function enablePullRefresh(){
  const indicator=document.createElement('div');

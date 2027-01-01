@@ -169,3 +169,16 @@ dialog:not(.search-mode) #scan{display:none}
 #copy-list input{flex:none;width:21px;height:21px;accent-color:var(--accent)}
 #copy-list small{display:block;color:var(--muted);margin-top:3px}
 #copy-selected{position:sticky;bottom:0}
+#settings-button{position:relative}
+#settings-button[data-sync="pending"]::after,#settings-button[data-sync="error"]::after{content:"";position:absolute;top:5px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
+#settings-button[data-sync="error"]::after{background:#e87436}
+@media (pointer:coarse){
+ button,select{touch-action:manipulation}
+ dialog input,dialog select,.date-input{font-size:16px;scroll-margin-block:64px}
+ dialog .text-button,.datebar button,.section-title button{min-height:44px}
+ .search-mode #search-scroll{scroll-padding-block:8px}
+}
+@media (prefers-reduced-motion:no-preference){
+ .add-result,.quick-button,.amount-option{transition:transform 110ms ease-out,opacity 110ms}
+ .add-result:active,.quick-button:active,.amount-option:active{transform:scale(.96)}
+}

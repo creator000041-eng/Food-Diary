@@ -146,3 +146,19 @@ NODE_PATH="$deps/node_modules" "$deps/node_modules/.bin/esbuild" tools/decoder.m
 - Scan or type an unknown barcode and tap **Add this barcode**. Check the
   number and enter nutrition from the label. Saving the custom food makes
   the code available offline even if you leave before logging it.
+
+### Search, editing and updates
+Search uses exact names, brand matches and local logging frequency. Up to 24
+successful query/source combinations with eight products each are cached on
+this device for seven days. This cache is excluded from backups and sync.
+An explicit Search also checks online sources when available.
+
+In My foods, open a custom food and tap Edit custom food. Saved corrections
+apply to future logs and favorites. Earlier entries keep their snapshots.
+Foods with a measured serving weight store nutrition per 100 g. Check the
+Nutrition basis field when editing.
+
+With sync enabled, the Settings dot indicates pending changes or an error
+(orange). Open Settings for details. The app checks for updates on launch,
+on return after a minute and every 30 minutes while active. Updates wait for
+open dialogs, sync, and temporary notices such as Undo before reloading.
