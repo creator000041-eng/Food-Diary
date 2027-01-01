@@ -135,3 +135,14 @@ deps=$(mktemp -d)
 npm install --prefix "$deps" @zxing/library@0.21.3 esbuild@0.28.2
 NODE_PATH="$deps/node_modules" "$deps/node_modules/.bin/esbuild" tools/decoder.mjs --bundle --format=esm --minify --outfile=decoder.mjs --banner:js='/*! ZXing JS 0.21.3 | Apache-2.0 | ZXing-LICENSE.txt | bundled subset */'
 ```
+
+### Repeat logging
+- **Copy foods** lists earlier dates with entries. Choose a date, adjust the
+  selection and tap Copy. Each copy gets its own ID and retains the portion.
+- **Undo** is available for seven seconds after swipe or editor deletion.
+- Tap a food name in Serving mode to reuse the last available portion.
+  A different explicit unit takes priority. The search + still logs exactly
+  the displayed amount.
+- Scan or type an unknown barcode and tap **Add this barcode**. Check the
+  number and enter nutrition from the label. Saving the custom food makes
+  the code available offline even if you leave before logging it.
