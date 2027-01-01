@@ -211,12 +211,24 @@ function typoMatcher(query){
  };
 }
 const foodName=r=>Array.isArray(r)?r[1]:r.name;
-const foodKey=f=>normalize(f.name)+'|'+f.n.join(',');
+const barcodeKey=s=>String(s||'').replace(/^0+/,'');
+export const foodKey=f=>barcodeKey(f.barcode)?'upc:'+barcodeKey(f.barcode):
+ JSON.stringify([normalize(f.name),f.brand,f.basis,f.n,f.portions]);
+export function foodHistory(entries){
+ const counts=new Map(),foods=new Map();
+ for(const {food} of entries){
+  counts.set(food.id,(counts.get(food.id)||0)+1);
+  foods.set(food.id,food);
+ }
+ return {counts,foods:[...foods.values()].reverse()};
+}
 const rowIndexes=new WeakMap();
 function indexed(rows){let idx=rowIndexes.get(rows);if(!idx){idx=rows.map(r=>[r,prepareName(r[1]),r[2]==='Survey Foods'?2:0]);rowIndexes.set(rows,idx)}return idx}
-export function searchLocal(rows,extras,q,limit=60){
+export function searchLocal(rows,extras,q,limit=60,counts=new Map()){
  let query=canonicalQuery(q);if(!query)return [];
- const records=[...extras.map(f=>[f,prepareName(f.name),5]),...indexed(rows)];
+ if(/^\d{8,14}$/.test(query))return matchBranded(extras,query).slice(0,limit);
+ const uniqueExtras=[...new Map(extras.slice().reverse().map(f=>[f.id,f])).values()].reverse();
+ const records=[...uniqueExtras.map(f=>[f,prepareName(f.name),5+Math.min(12,3*Math.log2(1+(counts.get(f.id)||0)))]),...indexed(rows)];
  function getExact(q){const prepared=prepareQuery(q),found=[];for(const [r,info,bonus] of records){const score=exactPrepared(info,prepared);if(score>=0)found.push([score+bonus,r])}return found}
  let exact=getExact(query);
  if(!exact.some(([score])=>score>=45)){const suggestion=brandSuggestion(query);if(suggestion!==query){const corrected=getExact(suggestion);if(corrected.length){query=suggestion;exact=corrected}}}
@@ -228,7 +240,7 @@ export function searchLocal(rows,extras,q,limit=60){
  }
  const order=(a,b)=>b[0]-a[0]||foodName(a[1]).localeCompare(foodName(b[1]));
  exact.sort(order);near.sort(order);const seen=new Set(),out=[];
- for(const [_,r] of [...exact,...near]){const f=Array.isArray(r)?foodFromRow(r):r,key=foodKey(f);if(seen.has(key))continue;seen.add(key);out.push(f);if(out.length>=limit)break}
+ for(const [_,r] of [...exact,...near]){const f=Array.isArray(r)?foodFromRow(r):r,key=foodKey(f);if(seen.has(key)||seen.has(f.id))continue;seen.add(key);seen.add(f.id);out.push(f);if(out.length>=limit)break}
  return out;
 }
 // A small spelling vocabulary of common brand search terms, not nutrition
@@ -252,6 +264,7 @@ function brandSuggestion(n){
  return best?.q||n;
 }
 export function suggestSearch(q,local=[]){
+ if(/^\d{8,14}$/.test(q))return q;
  const n=normalize(q),canonical=canonicalQuery(q);
  if(canonical!==n)return canonical;
  // Never autocorrect a correctly spelled known brand to an unrelated food.
@@ -271,7 +284,7 @@ export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefi
 export function matchBranded(foods,q){
  const query=canonicalQuery(q),terms=query.split(' ').filter(Boolean).map(stem);
  if(!terms.length)return [];
- const barcodeKey=s=>String(s||'').replace(/^0+/,'');
+
  const barcode=/^\d{8,14}$/.test(query),seen=new Set(),fuzzy=typoMatcher(query);
  const fields=f=>[f.name,f.brand||'',f.source].map(normalize);
  const phrase=f=>fields(f).some(n=>(' '+n.split(' ').map(stem).join(' ')+' ').includes(' '+terms.join(' ')+' ')||n.replace(/ /g,'').includes(query.replace(/ /g,'')));

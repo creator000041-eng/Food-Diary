@@ -118,3 +118,20 @@ require a measurement. No calories or macros are filled in from other foods.
 Pull down from the top of a main screen and release after the circular arrow
 brightens to reload the entire app. Startup opens today's diary and checks
 sync if connected. Offline reload uses the cached app when available.
+
+### Barcode scanning and search history
+
+Tap the barcode icon in Add food and hold a UPC or EAN across the line.
+Camera access requires HTTPS or localhost. Frames are decoded locally. Online
+search sends the decoded number to USDA and Open Food Facts. To skip the
+camera, type the number in search. Previously logged barcodes work offline.
+Search gives frequently logged foods a bounded boost using local diary history.
+
+The bundled decoder is a minified subset of ZXing JS (Apache 2.0, see
+ZXing-LICENSE.txt). To rebuild it from the repository root with Node installed:
+
+```sh
+deps=$(mktemp -d)
+npm install --prefix "$deps" @zxing/library@0.21.3 esbuild@0.28.2
+NODE_PATH="$deps/node_modules" "$deps/node_modules/.bin/esbuild" tools/decoder.mjs --bundle --format=esm --minify --outfile=decoder.mjs --banner:js='/*! ZXing JS 0.21.3 | Apache-2.0 | ZXing-LICENSE.txt | bundled subset */'
+```

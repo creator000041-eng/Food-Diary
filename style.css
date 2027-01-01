@@ -158,3 +158,8 @@ html{overscroll-behavior-y:contain}
  #pull-refresh svg,.shell.pulling > :not(.tabs){transform:none!important}
  #pull-refresh{background:var(--bg)}
 }
+dialog:not(.search-mode) #scan{display:none}
+#scan{margin-left:auto;display:grid;place-items:center}
+.camera{position:relative;overflow:hidden;border-radius:16px}
+.camera video{display:block;width:100%;aspect-ratio:1.4;object-fit:cover}
+.camera::after{content:"";position:absolute;inset:50% 7% auto;height:2px;background:white;box-shadow:0 0 3px #0008}

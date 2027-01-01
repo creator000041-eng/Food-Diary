@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=23';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=23';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=24';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=24';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -325,15 +325,64 @@ function lastPortions(){
  return last;
 }
 function recent(){const used=new Set();return state.entries.slice().reverse().flatMap(e=>{if(used.has(e.food.id))return [];used.add(e.food.id);return [e.food]}).slice(0,12)}
+let stopCamera=()=>{};
+dialog.addEventListener('close',()=>stopCamera());
+window.addEventListener('pagehide',()=>stopCamera());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera()});
+$('#scan').onclick=async()=>{
+ resetSearchRequest();
+ modal('Scan barcode');
+ body.innerHTML='<div class="camera"><video muted playsinline autoplay></video></div><p role="status" class="result-note">Center the barcode across the line.</p><button class="secondary wide">Enter manually</button>';
+ const video=body.querySelector('video'),note=body.querySelector('p');
+ let stopped=false,stream,timer;
+ const release=s=>s?.getTracks().forEach(t=>t.stop());
+ stopCamera=()=>{
+  stopped=true;clearTimeout(timer);release(stream);video.srcObject=null;
+  video.parentElement.hidden=true;note.textContent='Camera stopped. Enter the barcode manually.';
+  stopCamera=()=>{};
+ };
+ function finish(code){
+  stopCamera();searchText=code;onlineResults=[];searchStatus='';matchCache=null;
+  renderSearch();
+  if(code)searchOnline(true);else $('#query').focus();
+ }
+ body.querySelector('button').onclick=()=>finish('');
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280}}});
+  if(stopped||!dialog.open){release(stream);return}
+  stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
+  video.srcObject=stream;await video.play();
+  const {decode}=await import('./decoder.mjs?v=24');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+  canvas.height=96;
+  function read(){
+   if(stopped||!dialog.open)return;
+   const w=video.videoWidth,h=video.videoHeight;
+   if(w&&h){
+    canvas.width=Math.min(w,1080);
+    const band=Math.min(h,96*w/canvas.width);
+    ctx.drawImage(video,0,(h-band)/2,w,band,0,0,canvas.width,96);
+    let code;
+    try{code=decode(ctx.getImageData(0,0,canvas.width,96))}catch{/* No readable barcode yet. */}
+    if(code){finish(code);return}
+   }
+   timer=setTimeout(read,165);
+  }
+  read();
+ }catch{
+  if(!stopped){stopCamera();note.textContent='Camera unavailable. Allow camera access or enter the barcode manually.'}
+ }
+};
+let historyIndex;
 let matchCache=null,typingTimer=0,paintedQuery=null,paintedSignature=null;
 function localMatches(){
  if(!searchText.trim())return [];
  if(matchCache?.q===searchText&&matchCache.rows===rows)return matchCache.results;
- const results=searchLocal(rows,[...state.custom,...state.favorites,...recent()],searchText,55);matchCache={q:searchText,rows,results};return results;
+ const results=searchLocal(rows,[...state.custom,...state.favorites,...historyIndex.foods],searchText,55,historyIndex.counts);matchCache={q:searchText,rows,results};return results;
 }
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
-function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
+function openSearch(){historyIndex=foodHistory(state.entries);resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
 function renderSearch(){modal('Add food',true);paintedQuery=null;paintedSignature=null;
  body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" autocapitalize="none" autocorrect="off" spellcheck="false" type="search" placeholder="Food or barcode" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" aria-label="Search all foods" id="online-search">Search</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  $('#query').oninput=e=>{
@@ -348,7 +397,7 @@ function renderSearch(){modal('Add food',true);paintedQuery=null;paintedSignatur
  };
  $('#search-display-unit').onchange=e=>{setDisplayUnit(e.target.value);updateSearch()};
  $('#search-form').onsubmit=e=>{e.preventDefault();clearTimeout(typingTimer);$('#query').blur();searchOnline(true)};
- $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();if(!state.entries.length&&!state.favorites.length)$('#query').focus({preventScroll:true});
+ $('#new-custom').onclick=()=>{resetSearchRequest();openCustom()};updateSearch();if(!searchText&&!state.entries.length&&!state.favorites.length)$('#query').focus({preventScroll:true});
 }
 function searchName(f){
  if(!f.id.startsWith('usda:'))return f.name;
@@ -381,7 +430,11 @@ function updateSearch(){
  const last=q?null:lastPortions();
  const savedIds=new Set(q?[]:state.favorites.map(f=>f.id));
  const list=q?localMatches():[...new Map([...recent(),...state.favorites.slice(0,12),...state.custom.slice(0,12)].map(f=>[f.id,f])).values()];
- const seen=new Set(list.map(f=>f.id)),products=onlineResults.filter(f=>!seen.has(f.id));
+ const seen=new Set(list.flatMap(f=>[f.id,foodKey(f)])),products=onlineResults.filter(f=>{
+  const key=foodKey(f);
+  if(seen.has(f.id)||seen.has(key))return false;
+  seen.add(key);seen.add(f.id);return true;
+ });
  const scroll=$('#search-scroll'),changedQuery=paintedQuery!==q,signature=JSON.stringify([q,corrected,displayUnit,list.map(f=>f.id),products.map(f=>f.id),(!list.length&&!products.length)?[onlineBusy,searchStatus]:'']);
  result.inert=false;delete result.dataset.pending;result.removeAttribute('aria-busy');
  let anchor=null,offset=0;const oldTop=scroll.scrollTop;
@@ -448,7 +501,8 @@ async function searchOnline(all=true){
  const sources=all?['fdc','off']:['fdc'],results=new Map(),failed=[];
  await Promise.all(sources.map(async source=>{
   try{
-   let found=await lookup(source,q);
+   const term=source==='fdc'?q.replace(/^0(?=\d{12}$)/,''):q;
+   let found=await lookup(source,term,q);
    if(all&&source==='fdc'&&!found.length&&epoch===searchEpoch&&!/\d/.test(q)){
     // One bounded broader lookup on explicit submit for an unfamiliar
     // misspelled brand. Re-rank against the full query, never against only
