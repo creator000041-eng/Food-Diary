@@ -115,6 +115,6 @@ are marked estimated and their basis appears under Food details. Choose
 **1 cup (enter weight)** to override an estimate. Unknown densities still
 require a measurement. No calories or macros are filled in from other foods.
 
-On a touch screen, pull down at the top of Diary, History or My foods and
-release when prompted. This refreshes the diary in place and requests an
-immediate sync if connected. Offline, it refreshes the saved local diary.
+Pull down from the top of a main screen and release when the circular arrow
+brightens to reload the entire app. Startup opens today's diary and checks
+sync if connected. Offline reload uses the cached app when available.

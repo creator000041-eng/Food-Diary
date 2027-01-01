@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=20';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=20';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=21';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=21';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -591,54 +591,40 @@ $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-ta
 render();
 fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.')});
 if('serviceWorker' in navigator&&(window.isSecureContext))navigator.serviceWorker.register('./sw.js').catch(()=>{});
-// Refresh in place to preserve the selected day, pending Undo and offline use.
-async function refreshDiary(){
- if(!saveOK)return 'Export your diary before refreshing.';
- if(controller)return 'Sync already in progress';
- const previous=stored?validateState(JSON.parse(stored)):blank();
- if(JSON.stringify(previous)!==JSON.stringify(state))return 'Unsaved changes · refresh skipped';
- const raw=localStorage.getItem(KEY);
- if(raw!==stored){
-  if(!raw)return 'Local diary missing · refresh skipped';
-  const next=JSON.parse(raw);
-  state=validateState(next);
-  stored=raw;
-  link=next.sync??null;
- }
- matchCache=null;
- render();
- if(!link)return navigator.onLine?'Diary refreshed':'Refreshed offline';
- clearTimeout(syncTimer);
- await syncDiary();
- return statusText;
-}
-
+// Reload the document on release. The normal startup path handles sync.
 function enablePullRefresh(){
  const indicator=document.createElement('div');
  indicator.id='pull-refresh';
  indicator.role='status';
  indicator.hidden=true;
+ indicator.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>';
  document.body.append(indicator);
- const threshold=84;
- let start=null,busy=false,hideTimer;
+ const threshold=90;
+ let start=null,busy=false;
  function cancel(){
   if(!start)return;
   start=null;
   indicator.hidden=true;
  }
- async function release(){
-  busy=true;
-  indicator.style.transform='translate(-50%, 12px)';
-  indicator.textContent='Refreshing…';
+ function release(){
   try{
-   const [message]=await Promise.all([refreshDiary(),new Promise(done=>setTimeout(done,300))]);
-   indicator.textContent=message;
+   const saved=stored?validateState(JSON.parse(stored)):blank();
+   if(!saveOK||JSON.stringify(state)!==JSON.stringify(saved))throw Error();
   }catch{
-   indicator.textContent='Refresh failed · check device storage';
-  }finally{
-   busy=false;
-   hideTimer=setTimeout(()=>indicator.hidden=true,2200);
+   indicator.hidden=true;
+   toast('Unsaved changes · reload skipped');
+   return;
   }
+  if(!navigator.onLine&&!navigator.serviceWorker?.controller){
+   indicator.hidden=true;
+   toast('Offline · reload unavailable');
+   return;
+  }
+  busy=true;
+  indicator.classList.add('reloading');
+  indicator.setAttribute('aria-label','Reloading');
+  indicator.style.transform='translate(-50%, 16px)';
+  location.reload();
  }
  document.addEventListener('touchstart',ev=>{
   cancel();
@@ -656,11 +642,13 @@ function enablePullRefresh(){
   if(ev.cancelable)ev.preventDefault();
   start.active=true;
   start.ready=dy>=threshold;
-  clearTimeout(hideTimer);
+  const progress=Math.min(1,dy/threshold);
+  const offset=progress*68-48+Math.min(22,Math.max(0,dy-threshold)*.18);
   indicator.hidden=false;
-  indicator.style.transform='translate(-50%, '+Math.min(24,dy*.65-42)+'px)';
-  const label=start.ready?'Release to refresh':'↓ Pull to refresh';
-  if(indicator.textContent!==label)indicator.textContent=label;
+  indicator.style.transform='translate(-50%, '+offset+'px)';
+  indicator.firstChild.style.transform='rotate('+((progress-1)*240)+'deg)';
+  indicator.classList.toggle('ready',start.ready);
+  indicator.setAttribute('aria-label',start.ready?'Release to reload':'Pull to reload');
  },{passive:false});
  document.addEventListener('touchcancel',cancel,{passive:true});
  document.addEventListener('touchend',ev=>{

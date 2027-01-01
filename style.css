@@ -139,5 +139,10 @@ dialog.search-mode[open]{
 .undo{min-height:44px;padding:0 14px;margin-left:16px;font-weight:700;background:transparent;text-decoration:underline}
 
 html{overscroll-behavior-y:contain}
-#pull-refresh{position:fixed;top:env(safe-area-inset-top,0px);left:50%;z-index:15;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 16px #0005;padding:10px 16px;border-radius:22px;font-weight:600;font-size:14px;width:max-content;max-width:90vw;text-align:center}
-@media(prefers-reduced-motion:reduce){#pull-refresh{transform:translate(-50%,12px)!important}}
+#pull-refresh{position:fixed;top:env(safe-area-inset-top,0px);left:50%;z-index:15;pointer-events:none;background:var(--surface);color:var(--muted);border:1px solid var(--line);box-shadow:0 3px 10px #0006;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
+#pull-refresh.ready{color:var(--ink);background:#383b41}
+@media(prefers-reduced-motion:no-preference){
+ #pull-refresh.reloading svg{animation:reload-spin .7s linear infinite}
+ @keyframes reload-spin{to{transform:rotate(360deg)}}
+}
+@media(prefers-reduced-motion:reduce){#pull-refresh svg{transform:none!important}}
