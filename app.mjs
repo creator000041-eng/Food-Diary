@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=18';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=18';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=19';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=19';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -482,11 +482,12 @@ function openFood(f,e=null){
  if(cups.length){
   const anchor=Array.from(picker.options).slice(2).find(opt=>!cups.includes(opt))??null;
   for(const opt of cups)picker.insertBefore(opt,anchor);
- }else{
+ }
+ if(!cups.length||cups.every(opt=>opts[Number(opt.value)][0]==='1 cup (estimated)')){
   const canMeasure=f.basis==='100g';
   const option=new Option(canMeasure?'1 cup (enter weight)':'1 cup (weight unavailable)',String(manualCup));
   option.disabled=!canMeasure;
-  picker.add(option,picker.options[2]??null);
+  picker.add(option,picker.options[2+cups.length]??null);
   if(canMeasure)opts.push(['1 cup',NaN]);
  }
  picker.value=String(defaultOption);
@@ -499,6 +500,12 @@ function openFood(f,e=null){
  source.className='source-info';
  source.innerHTML='<summary>Food details</summary><p>'+escape(f.source)+(f.barcode?' · UPC '+escape(f.barcode):'')+'</p>';
  body.append(source);
+ if(opts.some(([name])=>name==='1 cup (estimated)')){
+  const info=document.createElement('p');
+  const estimate=estimateCup(f);
+  info.textContent='Cup estimate based on '+(estimate?.source??'saved weight')+'.';
+  source.append(info);
+ }
  if(f.url&&/^https:\/\/(fdc\.nal\.usda\.gov|world\.openfoodfacts\.org)\//.test(f.url)){let l=document.createElement('a');l.href=f.url;l.target='_blank';l.rel='noopener noreferrer';l.textContent='View source';l.className='source-link';source.append(l)}
  const fav=$('#favorite');function favLabel(){fav.textContent=state.favorites.some(x=>x.id===f.id)?'★ Saved':'☆ Favorite'}
  function preview(){let q=amount,[name,mult]=opts[Number($('#unit').value)];try{const n=nutrients(f,q,mult);const single=nutrients(f,1,mult)[0],unitLabel=name==='Grams'?'gram':name==='Ounces'?'oz':name==='Serving'?'serving':name;$('#basis-summary').textContent=fmt(single,name==='Grams'?2:name==='Ounces'?1:0)+' Cal per '+unitLabel;$('#preview-nutrition').innerHTML='<strong>'+fmt(n[0],n[0]>0&&n[0]<10?2:0)+'</strong> Cal<div class="preview-macros">'+n.slice(1).map((v,i)=>LABELS[i+1]+': '+(v===null?'unknown':fmt(v,1)+' g')).join(' · ')+'</div>';$('#food-details').textContent=f.basis==='100g'?fmt(q*mult,1)+' g total':''}catch{$('#food-details').textContent='';$('#basis-summary').textContent='';$('#preview-nutrition').textContent=Number.isFinite(mult)?'Enter a valid positive amount.':'Enter grams per cup to calculate calories.'}}

@@ -28,6 +28,55 @@ function cupOption(label,grams){
  const suffix=serving?'':description.replace(/\s*\(1 NLEA serving\)$/i,'').trimEnd();
  return ['1 cup'+suffix,weight];
 }
+// Comparable USDA records in foods.json. Tests verify each weight against
+// its FDC ID. Match whole foods to avoid using a flavor as an ingredient.
+export const cupReferences=[
+ [/^(?:(?:smooth|creamy|crunchy|natural|chunky|salted|unsalted) )*peanut butter(?: (?:creamy|smooth|crunchy|chunky|natural|unsalted|salted))*$/,174294,258],
+ [/^(?:(?:whole|skim|nonfat|low fat|reduced fat|2|1|fat free|vitamin d|lactose free) )*milk(?: (?:whole|skim|2|1|nonfat|low fat|reduced fat|vitamin d|fat free))*$/,2705385,244],
+ [/^(?:(?:plain|greek|nonfat|low fat|whole milk|vanilla) )*yogurt(?: (?:greek|plain|nonfat|low fat|vanilla))*$/,170886,245],
+ [/^(?:(?:salted|unsalted|sweet cream) )*butter(?: salted| unsalted)?$/,173410,227],
+ [/^(?:extra virgin |pure )?olive oil$/,2710186,224],
+ [/^(?:pure |raw )?honey$/,169640,339],
+ [/^(?:granulated |white |cane )*sugar$/,169655,200],
+ [/^(?:all purpose |white |unbleached |bleached )*flour$/,168894,125],
+ [/^(?:cooked (?:white |jasmine |basmati )?rice|(?:white |jasmine |basmati )?rice cooked)$/,169753,158],
+ [/^(?:cooked brown rice|brown rice cooked)$/,169704,202],
+ [/^(?:(?:dry|raw|uncooked) (?:white |brown )?rice|(?:white |brown )?rice (?:dry|raw|uncooked))$/,169703,185],
+ [/^(?:cooked quinoa|quinoa cooked)$/,168917,185],
+ [/^(?:dry quinoa|quinoa uncooked|uncooked quinoa)$/,168874,170],
+ [/^(?:cooked (?:pasta|spaghetti|macaroni)|(?:pasta|spaghetti|macaroni) cooked)$/,2708357,140],
+ [/^(?:rolled oats|old fashioned oats|quick oats|oats raw)$/,2708489,80],
+ [/^(?:cooked oatmeal|oatmeal cooked|cooked oats)$/,173905,234],
+ [/^(?:shredded (?:sharp |mild )?cheddar(?: cheese)?|cheddar cheese shredded)$/,2705709,113],
+ [/^(?:raw |fresh )?blueberries(?: raw)?$/,171711,148],
+ [/^(?:raw |fresh |baby )*spinach(?: raw)?$/,168462,30],
+ [/^(?:raw |fresh |chopped )*broccoli(?: raw)?$/,2709643,90],
+ [/^(?:brewed |black |iced )*coffee(?: black| brewed)?$/,2710375,240],
+ [/^(?:sparkling |spring |purified |bottled |tap )?water$/,2710707,240],
+ [/^(?:vanilla |chocolate |strawberry )?ice cream$/,2705630,135],
+ [/^(?:semi sweet |dark |milk )?chocolate chips$/,2710333,225],
+ [/^(?:air popped |popped )popcorn$/,2708219,8],
+ [/^(?:general mills )?(?:original )?cheerios$/,173884,28],
+ [/^(?:mild |medium |hot )?salsa$/,2709736,256],
+ [/^(?:light |low fat |fat free )?sour cream$/,2705616,240]
+];
+export function estimateCup(f){
+ if(f.basis!=='100g')return null;
+ // Scale this product's own household measures before borrowing a density.
+ for(const [label,g] of f.portions){
+  const text=label.replace(/^1 serving \((.+)\)$/i,'$1').trim();
+  const match=text.match(/^(\d*\.?\d+|\d+\/\d+)\s*(tbsp|tablespoons?|tsp|teaspoons?|fl\.?\s*oz|fluid ounces?|ml)\.?\s*(?:\(\d+(?:\.\d+)?\s*g\))?$/i);
+  if(!match)continue;
+  const [n,d=1]=match[1].split('/').map(Number);
+  const unit=match[2].toLowerCase();
+  const factor=/^(tbsp|table)/.test(unit)?16:/^(tsp|tea)/.test(unit)?48:unit==='ml'?240:8;
+  const grams=g*factor*d/n;
+  if(grams>0&&grams<=LIMIT&&Number.isFinite(grams))return {grams,source:text};
+ }
+ const name=normalize(f.name.split(' · ')[0]).replace(/\borganic /g,'').trim();
+ const reference=cupReferences.find(([pattern])=>pattern.test(name));
+ return reference?{grams:reference[2],source:'USDA FDC '+reference[1]}:null;
+}
 export function options(f){
  if(f.basis==='serving')return [['Serving',1]];
  const opts=[['Grams',1],['Ounces',28.349523125],...f.portions];
@@ -35,6 +84,10 @@ export function options(f){
   if(isCup(name))continue;
   const cup=cupOption(name,grams);
   if(cup&&!opts.some(([n,w])=>n===cup[0]&&w===cup[1]))opts.push(cup);
+ }
+ if(!opts.some(([name])=>isCup(name))){
+  const estimate=estimateCup(f);
+  if(estimate)opts.push(['1 cup (estimated)',estimate.grams]);
  }
  return opts;
 }
@@ -59,7 +112,7 @@ export function portionView(f,mode='serving'){
  const original=opts.slice(0,2+f.portions.length);
  let index=original.findIndex(([name],i)=>i>1&&/^1 (serving|medium)\b/i.test(name));
  if(index<0)index=original.findIndex(([name],i)=>i>1&&/^1\s/.test(name));
- if(index<0&&opts.length>2)index=2;
+ if(index<0&&original.length>2)index=2;
  if(index<0)return {index:0,qty:100,mult:1,label:'100 g',detail:'No serving size listed',fallback:true};
  const [name,mult]=opts[index];return {index,qty:1,mult,label:/^1 serving\b/i.test(name)?'serving':name,detail:name+' · '+Number(mult.toFixed(2))+' g'};
 }

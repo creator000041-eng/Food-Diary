@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
+import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
 assert.ok(rows.every(r=>validFood(foodFromRow(r))));
@@ -73,6 +73,24 @@ assert.equal(portionView(measured,'serving').label,'serving');
 assert.throws(()=>withServingWeight(custom,0));
 assert.equal(validDisplayUnit('bad'),false);
 assert.ok(validDisplayUnit('cup'));
+for(const [,id,g] of cupReferences){
+ const record=rows.find(r=>r[0]===id);
+ assert.ok(record[7].some(([n,w])=>n.startsWith('1 cup')&&w===g),'Check cup reference '+id);
+}
+const noPortions=name=>({...banana,name,portions:[]});
+const cooked=noPortions('Cooked white rice');
+assert.equal(portionView(cooked,'cup').mult,158);
+assert.match(portionView(cooked,'cup').detail,/estimated/);
+assert.equal(portionView(cooked,'serving').label,'100 g');
+assert.equal(portionView(noPortions('dry white rice'),'cup').mult,185);
+assert.equal(portionView(noPortions('peanut butter'),'cup').mult,258);
+assert.equal(portionView(noPortions('peanut butter cookies'),'cup').fallback,true);
+assert.equal(portionView({...custom,name:'Milk'},'cup').fallback,true);
+const spoonFood=foodFromRow(rows.find(r=>r[1]==='Agave liquid sweetener'));
+assert.equal(portionView(spoonFood,'cup').mult,320);
+assert.equal(portionView({...spoonFood,portions:[['1 serving (1 tablespoon)',20]]},'cup').mult,320);
+assert.equal(portionView({...spoonFood,portions:[['1 oz',28]]},'cup').fallback,true);
+assert.doesNotMatch(portionView({...banana,name:'Milk'},'cup').detail,/estimated/);
 assert.equal(portionView(red,'cup').fallback,true);
 assert.equal(portionView(custom,'cup').fallback,true);
 assert.equal(portionView(measured,'cup').fallback,true);

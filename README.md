@@ -105,3 +105,12 @@ In the Unit picker, cup options follow grams and ounces. For a weight-based
 food without a cup measurement, choose **1 cup (enter weight)** and enter
 measured grams for one cup. The conversion is saved with that entry.
 Serving-only foods require a measured serving weight before cups can be used.
+
+### Cup estimates
+Food Diary uses the food's reported cup weight first. When absent, it can
+scale a measured tablespoon, teaspoon, fluid ounce or mL portion using US
+label units (16 tbsp, 48 tsp, 8 fl oz or 240 mL per cup). Otherwise selected
+whole food names match comparable USDA records in core.mjs. These options
+are marked estimated and their basis appears under Food details. Choose
+**1 cup (enter weight)** to override an estimate. Unknown densities still
+require a measurement. No calories or macros are filled in from other foods.
