@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=44';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=44';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=45';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=45';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -153,8 +153,20 @@ function save(){if(!saveOK)return false;try{
 function toast(msg){let n=$('#toast');(dialog.open?dialog:document.body).append(n);n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
 // Follow the local day only while the user is on Today. A deliberate
 // historical selection and an in-progress editor never change at midnight.
-let followToday=true,seenToday=date;
-function selectDiaryDate(d){if(validDate(d)){date=d;followToday=d===today();}}
+const KEY_DIARY_DAY='food-diary:active-day';
+let followToday=true,seenToday=today();
+// Session-only: a new browsing session starts today, while refresh on an
+// explicitly chosen date keeps the target. A literal Today marker survives
+// midnight without persisting yesterday as an accidental historical choice.
+try{
+ const saved=sessionStorage.getItem(KEY_DIARY_DAY);
+ if(validDate(saved)){date=saved;followToday=false}
+}catch{}
+function selectDiaryDate(d){
+ if(!validDate(d))return;
+ date=d;followToday=d===today();
+ try{sessionStorage.setItem(KEY_DIARY_DAY,followToday?'today':d)}catch{}
+}
 function refreshDiaryDay(){
  const now=today();
  if(now===seenToday||document.hidden||modalOpen()||document.querySelector('.diary-card.dragging'))return false;
@@ -336,7 +348,7 @@ function diaryCard(entry){
 function copyFoods(){
  const days=[...new Set(state.entries.map(e=>e.date).filter(d=>d<date))].sort().reverse();
  if(!days.length){toast('No earlier foods to copy.');return}
- modal('Copy foods');
+ modal('Copy foods',false,date);
  body.innerHTML='<label class="form-field"><span>From</span><select id="copy-from"></select></label><button class="text-button" id="toggle-copy"></button><div id="copy-list"></div><button class="primary wide" id="copy-selected"></button>';
  const from=$('#copy-from'),list=$('#copy-list'),toggle=$('#toggle-copy'),submit=$('#copy-selected');
  for(const day of days)from.add(new Option(new Date(day+'T12:00:00').toLocaleDateString(undefined,{dateStyle:'full'}),day));
@@ -673,7 +685,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=44');
+  const {decode}=await import('./decoder.mjs?v=45');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
