@@ -100,3 +100,8 @@ weights scale proportionally. The editor keeps preparations such as mashed
 and sliced separate. If no cup weight is available, search shows the actual
 fallback unit and you can tap the food to choose a portion. For custom foods
 enter measured grams per cup and, for per-serving labels, grams per serving.
+
+In the Unit picker, cup options follow grams and ounces. For a weight-based
+food without a cup measurement, choose **1 cup (enter weight)** and enter
+measured grams for one cup. The conversion is saved with that entry.
+Serving-only foods require a measured serving weight before cups can be used.
