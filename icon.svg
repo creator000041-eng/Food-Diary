@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#173829"/><circle cx="256" cy="256" r="140" fill="#d8f3bb"/><path fill="#173829" d="M256 116a140 140 0 0 1 0 280Z"/><circle cx="256" cy="256" r="108" fill="none" stroke="#d8f3bb" stroke-width="12"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#22272a"/>
+  <!-- Plate and utensil, deliberately inside the maskable icon safe area. -->
+  <g fill="none" stroke="#f4f5f1" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="282" cy="256" r="124" stroke-width="19"/>
+    <path d="M89 158v55c0 22 13 37 30 37v107M119 158v54m30-54v55c0 22-13 37-30 37" stroke-width="15"/>
+  </g>
+  <circle cx="282" cy="256" r="91" fill="none" stroke="#73817c" stroke-opacity=".48" stroke-width="5"/>
+  <path d="M237 257l33 34 66-71" fill="none" stroke="#d0e6b9" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -242,6 +242,18 @@ assert.ok(app.includes("$('#log-weight').onclick=()=>openWeight();"));
 assert.ok(app.includes('search-display-unit'));
 assert.ok(!/['\x22>]\s*kcal\b/i.test(app));
 for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
+// The header, installed app and manifest share versioned artwork.
+const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+for(const icon of manifest.icons){
+ const file=icon.src.split('?')[0],png=fs.readFileSync(file);
+ const [width,height]=icon.sizes.split('x').map(Number);
+ assert.equal(png.readUInt32BE(16),width);assert.equal(png.readUInt32BE(20),height);
+ assert.ok(worker.includes(icon.src),icon.src);
+}
+const touchIcon=fs.readFileSync('apple-touch-icon.png');
+assert.equal(touchIcon.readUInt32BE(16),180);assert.equal(touchIcon.readUInt32BE(20),180);
+const touchPath=html.match(/href="(\.\/apple-touch-icon\.png\?v=\d+)"/)?.[1];assert.ok(touchPath&&worker.includes(touchPath));
+const markPath=html.match(/src="(\.\/icon\.svg\?v=\d+)"/)?.[1];assert.ok(markPath&&worker.includes(markPath));
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');
 await import('./test-sync.mjs');
 
