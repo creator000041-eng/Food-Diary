@@ -139,10 +139,22 @@ dialog.search-mode[open]{
 .undo{min-height:44px;padding:0 14px;margin-left:16px;font-weight:700;background:transparent;text-decoration:underline}
 
 html{overscroll-behavior-y:contain}
-#pull-refresh{position:fixed;top:env(safe-area-inset-top,0px);left:50%;z-index:15;pointer-events:none;background:var(--surface);color:var(--muted);border:1px solid var(--line);box-shadow:0 3px 10px #0006;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
-#pull-refresh.ready{color:var(--ink);background:#383b41}
+/* Keep bottom navigation anchored while the document stretches. */
+.shell.pulling > :not(.tabs),.shell.settling > :not(.tabs){transform:translateY(var(--pull,0px))}
+#pull-refresh{position:fixed;inset:env(safe-area-inset-top,0px) 0 auto;display:grid;grid-template-rows:100%;place-items:center;pointer-events:none;color:var(--ink);overflow:hidden}
+#pull-refresh::before,#pull-refresh svg{grid-area:1/1}
+#pull-refresh::before{content:"";width:64px;height:64px;border-radius:50%;background:var(--surface);opacity:0;transform:scale(.15)}
+#pull-refresh.ready::before{opacity:1;transform:scale(.82)}
+#pull-refresh svg{width:22px;height:22px;position:relative}
+#pull-refresh.settling{opacity:0}
 @media(prefers-reduced-motion:no-preference){
- #pull-refresh.reloading svg{animation:reload-spin .7s linear infinite}
- @keyframes reload-spin{to{transform:rotate(360deg)}}
+ .shell.settling > :not(.tabs){transition:transform .26s cubic-bezier(.2,.82,.28,1.1)}
+ #pull-refresh::before{transition:transform .2s ease-out,opacity .1s}
+ #pull-refresh svg{transition:opacity .1s,transform .1s}
+ #pull-refresh.settling{transition:opacity .15s}
+ #pull-refresh.reloading::before{transform:scale(4)}
 }
-@media(prefers-reduced-motion:reduce){#pull-refresh svg{transform:none!important}}
+@media(prefers-reduced-motion:reduce){
+ #pull-refresh svg,.shell.pulling > :not(.tabs){transform:none!important}
+ #pull-refresh{background:var(--bg)}
+}
