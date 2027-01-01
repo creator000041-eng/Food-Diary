@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=22';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=22';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=23';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=23';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -599,13 +599,12 @@ function enablePullRefresh(){
  indicator.hidden=true;
  indicator.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>';
  document.body.append(indicator);
- // Chromium iOS overscroll_actions_controller/view: 56 pt reveal,
- // 200 ms minimum drag, arrow fades and turns over the last 28 pt.
+ // Use finger travel for activation so screen height and pull speed
+ // only affect the animation, never whether the gesture succeeds.
  const shell=$('.shell'),arrow=indicator.firstChild;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- const threshold=56;
- let start=null,busy=false,settleTimer,lastScroll=-Infinity;
- window.addEventListener('scroll',()=>{if(!start)lastScroll=performance.now()},{passive:true});
+ const threshold=76;
+ let start=null,busy=false,settleTimer;
  function settle(){
   shell.classList.remove('pulling');shell.classList.add('settling');
   shell.style.removeProperty('--pull');
@@ -643,17 +642,17 @@ function enablePullRefresh(){
  }
  document.addEventListener('touchstart',ev=>{
   cancel();
-  if(busy||performance.now()-lastScroll<150||dialog.open||scrollY>0||ev.touches.length!==1||window.visualViewport?.scale>1||
+  if(busy||dialog.open||scrollY>0||ev.touches.length!==1||window.visualViewport?.scale>1||
      ev.target.closest('input,select,textarea,.tabs,.toast'))return;
   const point=ev.touches[0];
-  start={x:point.clientX,y:point.clientY,active:false,ready:false,time:ev.timeStamp};
+  start={x:point.clientX,y:point.clientY,active:false,ready:false};
  },{passive:true});
  document.addEventListener('touchmove',ev=>{
   if(!start)return;
   if(dialog.open||scrollY>0||ev.touches.length!==1)return cancel();
   const point=ev.touches[0],dx=Math.abs(point.clientX-start.x),dy=point.clientY-start.y;
   if(!start.active&&Math.max(dx,Math.abs(dy))<7)return;
-  if(dy<=0||dy<dx*1.5)return cancel();
+  if(dy<=0||dy<dx*1.05)return cancel();
   if(ev.cancelable)ev.preventDefault();
   if(!start.active){
    clearTimeout(settleTimer);
@@ -665,9 +664,9 @@ function enablePullRefresh(){
   }
   // Approximate UIScrollView rubber-banding in CSS pixels.
   const height=window.innerHeight;
-  const reveal=height*dy*.55/(height+dy*.55);
+  const reveal=height*dy/(height*threshold/56+dy-threshold);
   const progress=Math.min(1,Math.max(0,(reveal-28)/28));
-  start.ready=reveal>=threshold;
+  start.ready=dy>=threshold;
   shell.style.setProperty('--pull',reveal+'px');
   indicator.style.height=reveal+'px';
   arrow.style.opacity=progress;
@@ -679,7 +678,7 @@ function enablePullRefresh(){
  document.addEventListener('touchend',ev=>{
   if(!start?.active)return cancel();
   if(ev.cancelable)ev.preventDefault();
-  if(!start.ready||ev.timeStamp-start.time<200||dialog.open||scrollY>0)return cancel();
+  if(!start.ready||dialog.open||scrollY>0)return cancel();
   start=null;
   release();
  },{passive:false});
