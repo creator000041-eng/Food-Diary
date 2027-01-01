@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=36';
-import {calendarMonth,shiftMonth,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=36';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=37';
+import {calendarMonth,calendarJump,shiftMonth,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=37';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -342,8 +342,18 @@ const dateText=(d,opts={weekday:'long',month:'long',day:'numeric',year:'numeric'
 function openCalendar(selected,onSelect){
  let month=shiftMonth(selected,0);
  const choose=d=>{calendarDialog.close();onSelect(d)};
+ const jump=$('#calendar-jump'),form=$('#calendar-jump-form'),yearField=$('#calendar-year'),monthField=$('#calendar-month-select');
+ monthField.replaceChildren(...Array.from({length:12},(_,i)=>new Option(dateText(calendarJump(2000,i+1),{month:'long'}),String(i+1))));
+ function setJump(open){
+  form.hidden=!open;
+  $('#calendar-weekdays').hidden=$('#calendar-grid').hidden=open;
+  jump.setAttribute('aria-expanded',String(open));
+  if(open){yearField.value=month.slice(0,4);monthField.value=String(Number(month.slice(5,7)))}
+ }
  const paint=()=>{
-  $('#calendar-month').textContent=dateText(month,{month:'long',year:'numeric'});
+  const label=dateText(month,{month:'long',year:'numeric'});
+  $('#calendar-month-label').textContent=label;
+  jump.setAttribute('aria-label','Change month or year: '+label);
   $('#month-prev').disabled=!shiftMonth(month,-1);$('#month-next').disabled=!shiftMonth(month,1);
   const fragment=document.createDocumentFragment();
   for(const day of calendarMonth(month)){
@@ -355,11 +365,19 @@ function openCalendar(selected,onSelect){
   }
   $('#calendar-grid').replaceChildren(fragment);
  };
- $('#month-prev').onclick=()=>{const prev=shiftMonth(month,-1);if(prev){month=prev;paint()}};
- $('#month-next').onclick=()=>{const next=shiftMonth(month,1);if(next){month=next;paint()}};
+ jump.onclick=()=>setJump(form.hidden);
+ form.onsubmit=ev=>{
+  ev.preventDefault();
+  const target=calendarJump(yearField.value,monthField.value);
+  if(!target)return;
+  month=target;setJump(false);paint();jump.focus({preventScroll:true});
+ };
+ function stepMonth(delta){const next=shiftMonth(month,delta);if(next){month=next;setJump(false);paint()}}
+ $('#month-prev').onclick=()=>stepMonth(-1);
+ $('#month-next').onclick=()=>stepMonth(1);
  $('#calendar-today').onclick=()=>choose(today());
  $('#calendar-cancel').onclick=()=>calendarDialog.close();
- paint();calendarDialog.showModal();
+ setJump(false);paint();calendarDialog.showModal();
 }
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
@@ -580,7 +598,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=36');
+  const {decode}=await import('./decoder.mjs?v=37');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

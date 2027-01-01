@@ -25,6 +25,11 @@ export function shiftMonth(date,delta){
  const d=new Date(date+'T12:00:00');d.setDate(1);d.setMonth(d.getMonth()+delta);
  const result=dateKey(d);return validDate(result)?result:null;
 }
+export function calendarJump(year,month){
+ const y=Number(year),m=Number(month);
+ if(!Number.isInteger(y)||y<1000||y>9999||!Number.isInteger(m)||m<1||m>12)return null;
+ return y+'-'+String(m).padStart(2,'0')+'-01';
+}
 export function calendarMonth(date){
  const first=shiftMonth(date,0);if(!first)return [];
  const d=new Date(first+'T12:00:00'),offset=d.getDay();

@@ -244,3 +244,9 @@ dialog .toast{pointer-events:none;bottom:calc(74px + env(safe-area-inset-bottom)
  @keyframes reload-leave{from{opacity:0}to{opacity:1}}
  @keyframes reload-arrive{0%,27%{opacity:1}100%{opacity:0}}
 }
+
+.calendar-header #calendar-jump{min-height:44px;border-radius:10px;background:transparent;font-weight:700;padding:6px 8px}
+.calendar-header #calendar-jump>span:last-child{color:var(--muted);font-size:.8rem}
+.calendar-jump-fields{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}
+.calendar-jump-fields .form-field{min-width:0;margin:4px 0 12px}
+.calendar-jump-fields input,.calendar-jump-fields select{width:100%;min-width:0}

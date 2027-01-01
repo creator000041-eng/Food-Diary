@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {calendarMonth,shiftMonth,swipeIntent,swipeCommit,restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
+import {calendarMonth,calendarJump,shiftMonth,swipeIntent,swipeCommit,restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -33,6 +33,9 @@ assert.equal(swipeCommit(84,84,400,.9),true);
 assert.equal(swipeCommit(84,84,400,0),false);
 assert.equal(swipeCommit(160,180,400,1),false);
 assert.equal(swipeCommit(70,70,280,0),false);
+assert.equal(calendarJump('2024','2'),'2024-02-01');
+assert.equal(calendarJump(2045,12),'2045-12-01');
+for(const [year,month] of [[999,1],[10000,1],[2024,0],[2024,13],['foo',1],[2024.5,9]])assert.equal(calendarJump(year,month),null);
 assert.equal(shiftMonth('2026-12-31',1),'2027-01-01');
 assert.equal(shiftMonth('2027-01-31',-1),'2026-12-01');
 const leap=calendarMonth('2024-02-29');
