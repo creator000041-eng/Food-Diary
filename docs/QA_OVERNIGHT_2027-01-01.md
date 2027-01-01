@@ -11,3 +11,10 @@ Window: 23:43–09:00 local (UTC−07:00). Baseline: main `c38b2a5` (app v42). G
 - Next QA priorities: gesture edge cases/cancellation, narrow viewport and keyboard, portion unit conversion and search result stability, offline/sync/backup regression. Record only reproducible issues; do not churn features.
 
 - **Verified live (23:48 local):** v43 served. From yesterday → History → +, both search and portion editor displayed the same Dec 30 target; a synthetic food was logged only on Dec 30. Search remained open after logging. Removed only the synthetic entry and confirmed Today empty. Code commit: `7387874`. Midnight transition tested with controlled dates; physical iPhone midnight/foreground behavior remains unverified.
+
+## Midnight scheduled pass — 00:18–00:20 local (late wake)
+- Baseline main `965739c` / live v43; existing full suite passed.
+- **Reproduced deterministically:** Undo after a delayed sync has already restored the same entry inserts a duplicate ID; persistence rejects it and the failed Undo filters out both copies in memory (including the newer restored record). A failed local write also discards the Undo action immediately.
+- **Fix (v44):** if the deleted ID already exists, keep its current record. Undo stages a non-mutating copy, restores the exact previous state on failed save, and leaves an enabled retry action. A swipe release targeting a row detached by a re-render cancels safely instead of dereferencing a missing parent.
+- Extended touch-handler tests for row detachment and multi-touch; pull-to-refresh tests for claimed horizontal swipes with vertical drift and canceled pulls; new actual Undo-handler regression tests failed on the old implementation and pass with the fix.
+- Full regression suite, JS syntax and diff checks passed. Live desktop swipe/undo smoke test follows. No personal data or live sync endpoint used.

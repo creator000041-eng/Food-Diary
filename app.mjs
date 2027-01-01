@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=43';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=43';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=44';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=44';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -190,10 +190,20 @@ function removeCard(entry){
  const undo=action('Undo',()=>{
   if(undo.disabled)return;
   undo.disabled=true;
-  state.entries.splice(index,0,entry);
-  const saved=save();
-  if(!saved)state.entries=state.entries.filter(x=>x.id!==entry.id);
-  render();toast(saved?'Entry restored':'Could not restore entry');
+  // Another sync may already have restored this ID. Never overwrite its
+  // newer portion or remove it as a side effect of a rejected duplicate.
+  if(state.entries.some(x=>x.id===entry.id)){render();toast('Entry already restored');return}
+  const before=state.entries;
+  const at=Math.min(index,before.length);
+  state.entries=[...before.slice(0,at),entry,...before.slice(at)];
+  if(!save()){
+   state.entries=before;
+   render();toast('Could not restore yet');
+   undo.disabled=false;notice.append(undo);
+   clearTimeout(toastTimer);toastTimer=setTimeout(()=>notice.hidden=true,7000);
+   return;
+  }
+  render();toast('Entry restored');
  },'undo');
  // A browser may suppress the synthetic click immediately after a swipe.
  undo.ontouchend=ev=>{
@@ -267,7 +277,7 @@ function diaryCard(entry){
  }
  function finish(x,time){
   const {dx,speed,commit}=motion(x,time);
-  if(!dragged||!commit){reset();return}
+  if(!dragged||!commit||card.isConnected===false||!card.parentNode){reset();return}
   const {width}=start;
   start=null;
   const height=card.offsetHeight;
@@ -663,7 +673,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=43');
+  const {decode}=await import('./decoder.mjs?v=44');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

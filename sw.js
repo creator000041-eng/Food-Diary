@@ -1,5 +1,5 @@
-const CACHE='food-diary-static-v43';
-const urls=['./','./index.html','./style.css?v=43','./sync.mjs?v=43','./core.mjs?v=43','./app.mjs?v=43','./decoder.mjs?v=43','./foods.json','./manifest.webmanifest?v=43','./icon-192.png?v=43','./icon-512.png?v=43','./icon.svg?v=43','./apple-touch-icon.png?v=43'];
+const CACHE='food-diary-static-v44';
+const urls=['./','./index.html','./style.css?v=44','./sync.mjs?v=44','./core.mjs?v=44','./app.mjs?v=44','./decoder.mjs?v=44','./foods.json','./manifest.webmanifest?v=44','./icon-192.png?v=44','./icon-512.png?v=44','./icon.svg?v=44','./apple-touch-icon.png?v=44'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(urls.map(url=>new Request(url,{cache:"reload"})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('food-diary-static-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{if(event.request.method!=='GET'||new URL(event.request.url).origin!==self.location.origin)return;

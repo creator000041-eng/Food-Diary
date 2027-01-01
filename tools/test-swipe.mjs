@@ -77,4 +77,18 @@ function fixture(){
  touch('touchend',130,102,300);
  assert.equal(row.style.transform,'');assert.equal(removed(),0);
 }
-console.log('Swipe gesture tests passed: horizontal lock, vertical scroll, reversal and cancellation.');
+// An asynchronous render can detach the row before the release event.
+{
+ const {row,card,touch,removed}=fixture();
+ touch('touchstart',300,100,0);touch('touchmove',130,102,250);
+ card.isConnected=false;card.parentNode=null;
+ touch('touchend',130,102,300);
+ assert.equal(row.style.transform,'');assert.equal(removed(),0);
+}
+{
+ const {row,touch,removed}=fixture();
+ touch('touchstart',300,100,0);touch('touchmove',130,102,250);
+ touch('touchmove',130,102,300,{multi:true});touch('touchend',130,102,350);
+ assert.equal(row.style.transform,'');assert.equal(removed(),0);
+}
+console.log('Swipe gesture tests passed: horizontal lock, vertical scroll, reversal, cancellation, detachment and multi-touch.');

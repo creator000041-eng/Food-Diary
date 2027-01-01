@@ -19,9 +19,9 @@ function fixture(){
   navigator:{onLine:true},saveOK:true,stored:null,state:{},blank:()=>({}),
   reloadPage:()=>reloads++,toast:()=>{},setTimeout:()=>1,clearTimeout:()=>{}
  });
- function touch(type,x,y){
+ function touch(type,x,y,claimed=false){
   const point={clientX:x,clientY:y};
-  const ev={touches:type==='touchend'?[]:[point],target:{closest:()=>null},cancelable:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true}};
+  const ev={touches:type==='touchend'?[]:[point],target:{closest:()=>null},cancelable:true,defaultPrevented:claimed,preventDefault(){this.defaultPrevented=true}};
   listeners.get(type)(ev);
  }
  return {indicator,touch,reloads:()=>reloads};
@@ -39,4 +39,17 @@ for(const [distance,expected] of [[76,0],[109,0],[110,1],[150,1]]){
  touch('touchstart',100,100);touch('touchmove',100,230);touch('touchmove',100,200);touch('touchend',100,200);
  assert.equal(reloads(),0);
 }
-console.log('Pull-refresh tests passed: 110px activation, short pulls and reversal.');
+// A row swipe claims the touch before the document sees vertical drift.
+{
+ const {touch,reloads}=fixture();
+ touch('touchstart',100,100);touch('touchmove',70,105,true);
+ touch('touchmove',70,270,true);touch('touchend',70,270,true);
+ assert.equal(reloads(),0);
+}
+{
+ const {touch,reloads}=fixture();
+ touch('touchstart',100,100);touch('touchmove',100,240);
+ touch('touchcancel',100,240);touch('touchend',100,240);
+ assert.equal(reloads(),0);
+}
+console.log('Pull-refresh tests passed: 110px activation, short pulls, reversal, swipe ownership and cancellation.');
