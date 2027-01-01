@@ -12,10 +12,10 @@ and change the diary, so keep both private.
    Generate a pairing code. Save the pairing code in your password manager before
    leaving the page. It cannot be recovered from Cloudflare.
 3. Open **Deploy to Cloudflare** in the setup panel, sign in to Cloudflare and
-   follow its GitHub deployment steps. Use a new Worker. Set the Worker secret
-   named `ACCESS_TOKEN` to the **server token** from the app. If the deploy
-   screen doesn't ask, add it in the Worker's Settings → Variables and Secrets
-   as a Secret, then deploy. Never put the pairing code in Cloudflare or GitHub.
+   follow its GitHub deployment steps. Use a new Worker. After the first deployment, open
+   **Workers & Pages → food-diary-sync → Settings → Variables and Secrets → Add**.
+   Choose **Secret**, enter `ACCESS_TOKEN` as the name, paste the **server token**
+   from Food Diary as the value, then deploy. Until then, diary requests are blocked. Never put the pairing code in Cloudflare or GitHub.
 4. Copy the new Worker's HTTPS address ending in `.workers.dev` into the app.
    Select **Enable encrypted sync** and wait for **Synced**. If the setup page
    closed, enter the saved pairing code again.

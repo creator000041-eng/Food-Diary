@@ -1,7 +1,6 @@
 {
  "name":"food-diary-sync",
  "main":"cloud/worker.mjs",
- "secrets":{"required":["ACCESS_TOKEN"]},
  "compatibility_date":"2025-05-01",
  "durable_objects":{"bindings":[{"name":"STORE","class_name":"Diary"}]},
  "migrations":[{"tag":"v1","new_sqlite_classes":["Diary"]}]
