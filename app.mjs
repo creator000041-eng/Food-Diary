@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=42';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=42';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=43';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=43';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -151,6 +151,18 @@ function save(){if(!saveOK)return false;try{
  if(link)status('Waiting to sync');
  scheduleSync();return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
 function toast(msg){let n=$('#toast');(dialog.open?dialog:document.body).append(n);n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
+// Follow the local day only while the user is on Today. A deliberate
+// historical selection and an in-progress editor never change at midnight.
+let followToday=true,seenToday=date;
+function selectDiaryDate(d){if(validDate(d)){date=d;followToday=d===today();}}
+function refreshDiaryDay(){
+ const now=today();
+ if(now===seenToday||document.hidden||modalOpen()||document.querySelector('.diary-card.dragging'))return false;
+ seenToday=now;
+ if(followToday)date=now;
+ render();
+ return true;
+}
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
 function action(label,fn,cls='secondary'){let b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b}
@@ -430,7 +442,7 @@ function renderDiary(){
  '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
  '<div class="section-title"><h2>Food log</h2><button class="text-button" id="copy-day">Copy foods</button></div><div class="food-list" id="food-log"></div>';
  if(incomplete.some(Boolean)){const n=document.createElement('p');n.className='result-note';n.textContent='“+” indicates a partial macro total; some food labels did not supply that nutrient.';$('.hero').after(n)}
- $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onclick=()=>openDatePicker(date,d=>{date=d;render()});
+ $('#previous').onclick=()=>{refreshDiaryDay();selectDiaryDate(shiftDay(date,-1));render()};$('#next-day').onclick=()=>{refreshDiaryDay();selectDiaryDate(shiftDay(date,1));render()};$('#date').onclick=()=>{refreshDiaryDay();openDatePicker(date,d=>{selectDiaryDate(d);render()})};
 
  $('#copy-day').onclick=copyFoods;
  const log=$('#food-log');
@@ -443,8 +455,8 @@ function renderHistory(){
  const days=Array.from({length:7},(_,i)=>shiftDay(date,i-6)).map(d=>({d,a:dayEntries(d)}));const active=days.filter(d=>d.a.length);const sums=active.map(d=>totals(d.a));const average=sums.length?sums.reduce((a,b)=>a+b.out[0],0)/sums.length:0;
  main.innerHTML='<section id="weight-section" aria-label="Weight tracking"></section><div class="section-title calorie-history-title"><h2>Calorie history</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Last 7 days: average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><button class="secondary wide date-field-button" id="history-date" aria-label="Choose diary date">'+escape(dateText(date))+' <span aria-hidden="true">▾</span></button></div>';
  const max=Math.max(1,...days.map(d=>totals(d.a).out[0]));
- for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{date=d;tab='diary';render()};$('#history-days').append(b)}
- $('#history-date').onclick=()=>openDatePicker(date,d=>{date=d;tab='diary';render()});
+ for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{selectDiaryDate(d);tab='diary';render()};$('#history-days').append(b)}
+ $('#history-date').onclick=()=>{refreshDiaryDay();openDatePicker(date,d=>{selectDiaryDate(d);tab='diary';render()})};
  renderWeight();
 }
 // Weight is independent of calorie goals. One weigh-in per local calendar
@@ -534,7 +546,7 @@ function openWeight(original=null){
  }
 }
 function renderFoods(){
- main.innerHTML='<div class="section-title"><h2>Favorites</h2><button class="text-button" id="custom-food">+ Custom food</button></div>'+displaySelector('my-display-unit')+'<div class="food-list" id="favorites"></div><div class="section-title"><h2>Custom foods</h2></div><div class="food-list" id="custom-list"></div>';
+ main.innerHTML='<div class="section-title"><h2>Favorites</h2><button class="text-button" id="custom-food">+ Custom food</button></div><p class="result-note">Logging for '+escape(dateText(date,{month:'short',day:'numeric',year:'numeric'}))+'</p>'+displaySelector('my-display-unit')+'<div class="food-list" id="favorites"></div><div class="section-title"><h2>Custom foods</h2></div><div class="food-list" id="custom-list"></div>';
  $('#my-display-unit').onchange=e=>{setDisplayUnit(e.target.value);renderFoods()};
  const last=lastPortions();
  for(const [key,list] of [['favorites',state.favorites],['custom-list',state.custom]]){
@@ -553,7 +565,11 @@ window.visualViewport?.addEventListener('scroll',scheduleViewport);
 syncViewport();
 // A food-add session stays open until the user explicitly finishes it.
 let searchSession=null;
-function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);
+function modal(t,search=false,targetDate=null){title.textContent=t;dialog.classList.toggle('search-mode',search);
+ const context=$('#modal-context');
+ context.hidden=!targetDate;
+ context.textContent=targetDate?'Date: '+dateText(targetDate,{month:'short',day:'numeric',year:'numeric'}):'';
+ if(targetDate)dialog.setAttribute('aria-describedby','modal-context');else dialog.removeAttribute('aria-describedby');
  const close=$('#close-modal'),back=!!searchSession&&!search;
  close.textContent=search?'Done':back?'‹':'×';
  close.setAttribute('aria-label',search?'Done adding foods':back?'Back to search':'Close');
@@ -590,6 +606,7 @@ function quickRow(row,f,last){
  const calories=nutrients(portion.food,portion.qty,portion.mult)[0];
  const group=document.createElement('div');group.className='quick-row';
  const button=action('＋ Add',()=>{
+  refreshDiaryDay();
   button.disabled=true;
   storeEntry({...portion,id:unique(),date,meal:legacyMeal});
  },'quick-button');
@@ -646,7 +663,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=42');
+  const {decode}=await import('./decoder.mjs?v=43');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -694,11 +711,11 @@ function returnToSearch(){
  }
  renderSearch(true);
 }
-function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';searchSession={scrollTop:0,expanded:false};renderSearch()}
+function openSearch(){refreshDiaryDay();resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';searchSession={scrollTop:0,expanded:false};renderSearch()}
 function renderSearch(restoring=false){
  const view=restoring?searchSession:null;
  refreshHistoryIndex();
- modal('Add food',true);paintedQuery=view?searchText.trim():null;paintedSignature=null;
+ modal('Add food',true,date);paintedQuery=view?searchText.trim():null;paintedSignature=null;
  body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" autocapitalize="none" autocorrect="off" spellcheck="false" type="search" placeholder="Food or barcode" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" aria-label="Search all foods" id="online-search">Search</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  // Dismiss the search keyboard on an intentional vertical drag, never on a tap.
  const scroll=$('#search-scroll'),query=$('#query');
@@ -897,7 +914,7 @@ async function searchOnline(all=true){
  updateSearch();
 }
 function openFood(f,e=null,last=null){
- if(!validFood(f))return;selected=f;editing=e;modal(e?'Edit logged food':'Add to diary');
+ if(!validFood(f))return;refreshDiaryDay();selected=f;editing=e;modal(e?'Edit logged food':'Add to diary',false,e?.date??date);
  let opts=options(f);if(e&&!opts.some(o=>o[0]===e.unit&&o[1]===e.mult))opts.push([e.unit,e.mult]);
  if(!e&&last?.food.basis===f.basis&&f.basis==='100g'&&(isCup(last.unit)||isSlice(last.unit))&&finite(last.mult)&&last.mult>0&&!opts.some(([u,m])=>u===last.unit&&m===last.mult))opts.push([last.unit,last.mult]);
  const preferred=portionView(f,displayUnit);
@@ -1118,7 +1135,11 @@ window.addEventListener('storage',ev=>{
   matchCache=null;render();
  }catch{warning('Could not refresh this diary. Reload before editing.')}
 });
-setInterval(()=>syncDiary(),60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDiaryDay()});
+window.addEventListener('pageshow',refreshDiaryDay);
+dialog.addEventListener('close',()=>setTimeout(refreshDiaryDay,0));
+calendarDialog.addEventListener('close',()=>setTimeout(refreshDiaryDay,0));
+setInterval(()=>{refreshDiaryDay();syncDiary()},60000);
 scheduleSync();
 $('#add-any').onclick=openSearch;
 $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
