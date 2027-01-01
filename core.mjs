@@ -139,6 +139,15 @@ export function makeWeight(date,value,unit='lb'){
  if(!validWeight(record))throw Error('Check the date and weight.');
  return record;
 }
+// Adding a date does not implicitly edit today's record. Replacing an
+// existing date or moving an existing entry requires explicit permission.
+export function saveWeight(weights,record,{editId=null,replace=false,move=false}={}){
+ if(!validWeight(record))throw Error('Check the weigh-in.');
+ if(editId&&!weights.some(w=>w.id===editId))throw Error('This weigh-in no longer exists.');
+ if(editId&&editId!==record.id&&!move)throw Error('Confirm moving the weigh-in to another date.');
+ if(weights.some(w=>w.id===record.id&&w.id!==editId)&&!replace)throw Error('Confirm replacing the existing date.');
+ return weights.filter(w=>w.id!==record.id&&w.id!==editId).concat(record);
+}
 export function weightSeries(weights,unit='lb'){
  return weights.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>({...w,value:weightValue(w.kg,unit)}));
 }

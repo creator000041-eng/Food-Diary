@@ -172,3 +172,5 @@ in local exports and in encrypted device sync if enabled. Refresh all
 devices before logging weight; version 2 diaries include weigh-ins and
 reject old clients that cannot preserve the collection. Version 1 backups
 are accepted and migrated without losing food records.
+
+Adding a weigh-in always starts a new entry, even when today already has a reading. Backdated entries retain today’s reading. Existing dates ask before replacement; moving an edited record to another date requires confirmation.

@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=28';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightId,weightValue,makeWeight,weightSeries,weightGraph} from './core.mjs?v=28';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=29';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight} from './core.mjs?v=29';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit';
 let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
@@ -334,7 +334,7 @@ function renderWeight(){
  '<section class="card weight-graph"><h3>Weight over time</h3><div id="weight-chart"></div></section><div class="section-title"><h2>Weigh-ins</h2><span class="pill">'+series.length+'</span></div><div class="food-list" id="weight-log"></div>';
  $('#weight-unit').value=weightUnit;
  $('#weight-unit').onchange=e=>{weightUnit=e.target.value;try{localStorage.setItem(KEY_WEIGHT_UNIT,weightUnit)}catch{}renderWeight()};
- $('#log-weight').onclick=()=>openWeight(state.weights.find(w=>w.date===today())??null);
+ $('#log-weight').onclick=()=>openWeight();
  const graph=weightGraph(state.weights,weightUnit),chart=$('#weight-chart');
  if(!graph){chart.innerHTML='<p class="empty">Your graph will appear after your first weigh-in.</p>'}
  else{
@@ -359,18 +359,21 @@ function renderWeight(){
 }
 function openWeight(original=null){
  modal(original?'Edit weight':'Log weight');
- body.innerHTML='<form id="weight-form"><label class="form-field"><span>Date</span><input type="date" id="weight-date" required value="'+(original?.date??today())+'"></label><label class="form-field"><span>Weight ('+weightUnit+')</span><input id="weight-amount" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="Enter weight" value="'+(original?Number(weightValue(original.kg,weightUnit).toFixed(2)):'')+'"></label><p class="result-note">One weigh-in per date. '+(link?'Saved with your encrypted diary.':'Saved on this device.')+'</p><button class="primary wide" type="submit">Save weight</button></form>';
+ body.innerHTML='<form id="weight-form"><label class="form-field"><span>Date</span><input type="date" id="weight-date" required value="'+(original?.date??today())+'"></label><label class="form-field"><span>Weight ('+weightUnit+')</span><input id="weight-amount" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="Enter weight" value="'+(original?Number(weightValue(original.kg,weightUnit).toFixed(2)):'')+'"></label><p class="result-note">One weigh-in per date. Adding a different date keeps your other weigh-ins. '+(link?'Saved with your encrypted diary.':'Saved on this device.')+'</p><button class="primary wide" type="submit">Save weight</button></form>';
  const dateField=$('#weight-date'),amount=$('#weight-amount');
  $('#weight-form').onsubmit=ev=>{
   ev.preventDefault();
   try{
    const w=makeWeight(dateField.value,Number(amount.value),weightUnit);
    const existing=state.weights.find(x=>x.id===w.id);
-   if(existing&&existing.id!==original?.id&&!confirm('Replace the existing weigh-in for '+labelDate(w.date)+'?'))return;
+   const moving=!!original&&original.id!==w.id;
+   const replacing=!!existing&&existing.id!==original?.id;
+   if(moving&&!confirm('Move this weigh-in from '+original.date+' to '+w.date+(replacing?', replacing the existing weigh-in for that date':'')+'?'))return;
+   if(replacing&&!moving&&!confirm('Replace the existing weigh-in for '+w.date+'?'))return;
    // Preserve the precise stored value if the rounded edit field is unchanged.
    if(original&&Number(amount.value)===Number(weightValue(original.kg,weightUnit).toFixed(2)))w.kg=original.kg;
    const before=state.weights;
-   state.weights=before.filter(x=>x.id!==w.id&&x.id!==original?.id).concat(w);
+   state.weights=saveWeight(before,w,{editId:original?.id??null,replace:replacing,move:moving});
    if(!save()){state.weights=before;toast('Could not save weight. Try again after reloading.');return}
    dialog.close();render();toast('Weight saved');
   }catch(err){toast(err.message||'Enter a valid weight.')}
@@ -477,7 +480,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=28');
+  const {decode}=await import('./decoder.mjs?v=29');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

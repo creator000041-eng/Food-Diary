@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId} from '../core.mjs';
+import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -48,6 +48,16 @@ assert.throws(()=>makeWeight('2026-02-31',150,'lb'));
 assert.throws(()=>makeWeight('2026-12-09',-1,'kg'));
 assert.throws(()=>makeWeight('2026-12-09',NaN,'kg'));
 assert.throws(()=>makeWeight('2026-12-09',150,'invalid'));
+// Regression: start with a current weigh-in, open Add, and save an older
+// date. The current reading must survive unchanged.
+assert.deepEqual(saveWeight([w3],w1),[w3,w1]);
+assert.throws(()=>saveWeight([w3],{...w3,kg:71}));
+assert.deepEqual(saveWeight([w3,w1],{...w3,kg:71},{replace:true}),[w1,{...w3,kg:71}]);
+assert.deepEqual(saveWeight([w3,w1],{...w3,kg:71},{editId:w3.id}),[w1,{...w3,kg:71}]);
+assert.throws(()=>saveWeight([w3],w1,{editId:w3.id}));
+assert.deepEqual(saveWeight([w3],w1,{editId:w3.id,move:true}),[w1]);
+assert.throws(()=>saveWeight([w3,w1],w1,{editId:w3.id,move:true}));
+assert.deepEqual(saveWeight([w3,w1],w1,{editId:w3.id,move:true,replace:true}),[w1]);
 const weighted={...state,weights:[w1,w2,w3]};
 assert.deepEqual(validateState(JSON.parse(JSON.stringify(weighted))),weighted);
 assert.throws(()=>validateState({...weighted,weights:[w1,w1]}));
@@ -164,6 +174,7 @@ assert.ok(css.includes('color-scheme:dark'));
 assert.ok(css.includes('dialog.search-mode[open]'));
 assert.ok(css.includes('#search-scroll{flex:1 1 0;min-height:0;overflow-y:auto'));
 assert.ok(app.includes('visualViewport'));
+assert.ok(app.includes("$('#log-weight').onclick=()=>openWeight();"));
 assert.ok(app.includes('search-display-unit'));
 assert.ok(!/['\x22>]\s*kcal\b/i.test(app));
 for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
