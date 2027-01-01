@@ -72,6 +72,29 @@ assert.equal(nutrients(measured,1,1)[0],3);
 assert.equal(portionView(measured,'serving').label,'serving');
 assert.throws(()=>withServingWeight(custom,0));
 assert.equal(validDisplayUnit('bad'),false);
+assert.ok(validDisplayUnit('cup'));
+assert.equal(portionView(red,'cup').fallback,true);
+assert.equal(portionView(custom,'cup').fallback,true);
+assert.equal(portionView(measured,'cup').fallback,true);
+assert.equal(portionView(banana,'cup').mult,225);
+assert.ok(options(banana).some(([name,g])=>name==='1 cup, sliced'&&g===150));
+const halfCup=foodFromRow(rows.find(r=>r[1]==='Abiyuch, raw'));
+assert.equal(portionView(halfCup,'cup').mult,228);
+assert.equal(portionView(halfCup,'serving').mult,114);
+for(const label of ['1/2 cup','½ cup','0.5 cup (114 g)']){
+ const labelled={...halfCup,portions:[['1 serving ('+label+')',114]]};
+ assert.equal(portionView(labelled,'cup').mult,228);
+}
+for(const label of ['0 cup','1 package 2 cups','1 cup, dry, yields','1 serving (makes 1 cup)']){
+ assert.ok(portionView({...halfCup,portions:[[label,114]]},'cup').fallback);
+}
+for(const r of rows){
+ const f=foodFromRow(r),view=portionView(f,'cup');
+ if(!view.fallback){
+  assert.equal(options(f)[view.index][1],view.mult);
+  assert.ok(view.mult>0&&Number.isFinite(nutrients(f,1,view.mult)[0]));
+ }
+}
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('style.css','utf8'),worker=fs.readFileSync('sw.js','utf8'),app=fs.readFileSync('app.mjs','utf8');
 assert.ok(css.includes('color-scheme:dark'));

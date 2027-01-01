@@ -94,3 +94,9 @@ and ranks exact product names first after deduplication.
 
 Flick left or drag a daily food card about 40% of the way across to delete it. Tap Undo within seven seconds
 to restore the entry, or tap a card to edit it and access Remove entry.
+
+Select **Cal per → 1 cup** for a food-specific measured cup. Fractional cup
+weights scale proportionally. The editor keeps preparations such as mashed
+and sliced separate. If no cup weight is available, search shows the actual
+fallback unit and you can tap the food to choose a portion. For custom foods
+enter measured grams per cup and, for per-serving labels, grams per serving.

@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=16';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=16';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=17';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=17';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -118,7 +118,7 @@ function toast(msg){let n=$('#toast');n.textContent=msg;n.hidden=false;clearTime
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
 function action(label,fn,cls='secondary'){let b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b}
-function entryLabel(e){return (e.unit.startsWith('1 ')?(e.qty===1?e.unit:fmt(e.qty,2)+' × '+e.unit):fmt(e.qty,2)+' '+e.unit)+(e.food.basis==='100g'&&e.unit!=='Grams'?' · '+fmt(e.qty*e.mult,1)+' g':'')}
+function entryLabel(e){return (isCup(e.unit)?fmt(e.qty,3)+' cup'+(e.qty===1?'':'s')+e.unit.slice(5):e.unit.startsWith('1 ')?(e.qty===1?e.unit:fmt(e.qty,2)+' × '+e.unit):fmt(e.qty,2)+' '+e.unit)+(e.food.basis==='100g'&&e.unit!=='Grams'?' · '+fmt(e.qty*e.mult,1)+' g':'')}
 function itemRow(food,sub,value,fn){let b=document.createElement('button');b.type='button';b.className='food-row';let detail=document.createElement('div'),n=document.createElement('div'),s=document.createElement('div'),v=document.createElement('div');n.className='name';n.textContent=food.name;s.className='amount';s.textContent=sub;v.className='value';v.textContent=value;detail.append(n,s);b.append(detail,v);b.onclick=fn;return b}
 function render(){
  document.querySelectorAll('.tabs [data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
@@ -399,7 +399,7 @@ function updateSearch(){
  result.dataset.expanded=String(expanded);
  for(const f of ordered.slice(0,limit)){
   const d=foodDisplay(f);
-  const measure=q&&displayUnit==='serving'&&!d.fallback&&d.detail
+  const measure=displayUnit==='cup'?d.detail:q&&displayUnit==='serving'&&!d.fallback&&d.detail
    ?d.detail.split(' · ')[0].replace(/^1 serving(?: [(](.*)[)])?$/i,'$1'):'';
   const detail=[measure,f.source==='Open Food Facts'?f.source:''].filter(Boolean).join(' · ');
   const row=itemRow(f,detail,d.fallback?d.value:d.calories,()=>{
@@ -408,7 +408,8 @@ function updateSearch(){
   row.querySelector('.name').textContent=searchName(f);
   row.dataset.foodId=f.id;
   if(d.detail)row.setAttribute('aria-label',[f.name,d.detail,d.value,detail].filter(Boolean).join(', '));
-  fragment.append(q?resultWithAdd(row,f):last.has(f.id)||savedIds.has(f.id)?quickRow(row,f,last.get(f.id)):row);
+  if(q)fragment.append(displayUnit==='cup'&&d.fallback?row:resultWithAdd(row,f));
+  else fragment.append(last.has(f.id)||savedIds.has(f.id)?quickRow(row,f,last.get(f.id)):row);
  }
  if(ordered.length>limit){
   fragment.append(action('Show more',()=>{
@@ -490,8 +491,8 @@ function openFood(f,e=null){
  }
  function presets(){
   const grams=current()[0]==='Grams';
-  const amounts=grams?[25,50,100,150,200]:[0.5,1,1.5,2,3];
-  $('#amount-options').replaceChildren(...amounts.map(n=>action(n+(grams?' g':''),()=>{
+  const amounts=grams?[25,50,100,150,200]:isCup(current()[0])?[0.25,0.5,0.75,1,2]:[0.5,1,1.5,2,3];
+  $('#amount-options').replaceChildren(...amounts.map(n=>action(isCup(current()[0])?({0.25:'¼',0.5:'½',0.75:'¾'}[n]??String(n)):n+(grams?' g':''),()=>{
    input.value=n;input.blur();updateAmount();
   },'amount-option')));
  }
@@ -510,8 +511,14 @@ function openFood(f,e=null){
  else body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
 }
 function openCustom(){
- modal('Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
- $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:'custom:'+unique(),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}state.custom.unshift(food);save();openFood(food)};
+ modal('Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
+ const requireWeight=()=>{
+  const field=$('#serving-grams');
+  field.required=$('#basis').value==='serving'&&$('#cup-grams').value!=='';
+  field.previousElementSibling.textContent=field.required?'Serving weight (g, required for cups)':'Serving weight (g, optional)';
+ };
+ $('#cup-grams').oninput=$('#basis').onchange=requireWeight;
+ $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:'custom:'+unique(),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);state.custom.unshift(food);save();openFood(food)};
  body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
