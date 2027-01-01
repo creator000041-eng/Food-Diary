@@ -273,3 +273,5 @@ await import('./test-search.mjs');
 await import('./test-date-rollover.mjs');
 
 await import('./test-undo.mjs');
+
+await import('./test-storage-event.mjs');

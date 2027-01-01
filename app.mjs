@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=45';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=45';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=46';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=46';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -685,7 +685,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=45');
+  const {decode}=await import('./decoder.mjs?v=46');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -1149,13 +1149,19 @@ window.addEventListener('storage',ev=>{
  if(ev.key!==KEY||!ev.newValue)return;
  try{
   const next=JSON.parse(ev.newValue);
-    if(modalOpen()||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
+  // A failed first write leaves stored === null, not an empty in-memory
+  // diary. Compare against the same blank baseline used by pull/reload.
+  const saved=stored?validateState(JSON.parse(stored)):blank();
+  if(!saveOK||JSON.stringify(state)!==JSON.stringify(saved)){
+   warning('Diary changed in another tab. Unsaved changes are still visible. Export a backup before reloading.');return;
+  }
+  if(modalOpen()){
    warning('Diary changed in another tab. Reload before editing.');return;
   }
   controller?.abort();state=validateState(next);stored=ev.newValue;link=next.sync??null;
   syncIndicator(link?.pending?'pending':'');
   matchCache=null;render();
- }catch{warning('Could not refresh this diary. Reload before editing.')}
+ }catch{warning('Could not refresh this diary. Export a backup before reloading.')}
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDiaryDay()});
 window.addEventListener('pageshow',refreshDiaryDay);
