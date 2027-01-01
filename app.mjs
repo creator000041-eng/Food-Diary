@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=48';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=48';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=49';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=49';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -714,7 +714,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=48');
+  const {decode}=await import('./decoder.mjs?v=49');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

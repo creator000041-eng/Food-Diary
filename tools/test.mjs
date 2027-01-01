@@ -279,3 +279,5 @@ await import('./test-storage-event.mjs');
 await import('./test-warnings.mjs');
 
 await import('./test-portion-labels.mjs');
+
+await import('./test-offline.mjs');
