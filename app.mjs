@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=24';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=24';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=25';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=25';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -284,7 +284,7 @@ window.addEventListener('resize',scheduleViewport);
 window.visualViewport?.addEventListener('resize',scheduleViewport);
 window.visualViewport?.addEventListener('scroll',scheduleViewport);
 syncViewport();
-function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);if(!dialog.open)dialog.showModal();else if(!search)$('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport()}
+function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);title.toggleAttribute('autofocus',search);if(!dialog.open)dialog.showModal();else if(search)title.focus({preventScroll:true});else $('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport()}
 $('#close-modal').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>{resetSearchRequest();selected=null;editing=null});
 function storeEntry(item,editing=false){
@@ -352,7 +352,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=24');
+  const {decode}=await import('./decoder.mjs?v=25');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
