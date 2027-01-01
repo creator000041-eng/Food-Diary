@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=47';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=47';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=48';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=48';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -198,7 +198,16 @@ function refreshDiaryDay(){
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
 function action(label,fn,cls='secondary'){let b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b}
-function entryLabel(e){return (isCup(e.unit)?fmt(e.qty,3)+' cup'+(e.qty===1?'':'s')+e.unit.slice(5):e.unit.startsWith('1 ')?(e.qty===1?e.unit:fmt(e.qty,2)+' × '+e.unit):fmt(e.qty,2)+' '+e.unit)+(e.food.basis==='100g'&&e.unit!=='Grams'?' · '+fmt(e.qty*e.mult,1)+' g':'')}
+function entryLabel(e){
+ // Catalog portions already contain a count: e.g. 12 fl oz, 1.0 Banana
+ // Peeled, or 1/2 breast. Show one such portion without a second count;
+ // for multiple/fractional portions make the multiplication explicit.
+ const quantity=fmt(e.qty,3);
+ const counted=/^[\d¼½¾⅓⅔⅛⅜⅝⅞]/.test(e.unit.trim());
+ const label=isCup(e.unit)?quantity+' cup'+(e.qty===1?'':'s')+e.unit.slice(5):
+  counted?(e.qty===1?e.unit:quantity+' × '+e.unit):quantity+' '+e.unit;
+ return label+(e.food.basis==='100g'&&e.unit!=='Grams'?' · '+fmt(e.qty*e.mult,1)+' g':'');
+}
 function itemRow(food,sub,value,fn){let b=document.createElement('button');b.type='button';b.className='food-row';let detail=document.createElement('div'),n=document.createElement('div'),s=document.createElement('div'),v=document.createElement('div');n.className='name';n.textContent=food.name;s.className='amount';s.textContent=sub;v.className='value';v.textContent=value;detail.append(n,s);b.append(detail,v);b.onclick=fn;return b}
 function render(){
  rememberTab(tab);
@@ -705,7 +714,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=47');
+  const {decode}=await import('./decoder.mjs?v=48');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

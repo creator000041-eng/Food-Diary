@@ -277,3 +277,5 @@ await import('./test-undo.mjs');
 await import('./test-storage-event.mjs');
 
 await import('./test-warnings.mjs');
+
+await import('./test-portion-labels.mjs');
