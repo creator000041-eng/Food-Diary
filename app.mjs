@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=39';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=39';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=40';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=40';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -148,7 +148,7 @@ function itemRow(food,sub,value,fn){let b=document.createElement('button');b.typ
 function render(){
  rememberTab(tab);
  document.querySelectorAll('.tabs [data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
- if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();if(tab==='weight')renderWeight();
+ if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();
 }
 // Version 1 backups require a legacy meal value even for ungrouped entries.
 const legacyMeal=MEALS[0];
@@ -429,24 +429,27 @@ function renderDiary(){
 }
 function renderHistory(){
  const days=Array.from({length:7},(_,i)=>shiftDay(date,i-6)).map(d=>({d,a:dayEntries(d)}));const active=days.filter(d=>d.a.length);const sums=active.map(d=>totals(d.a));const average=sums.length?sums.reduce((a,b)=>a+b.out[0],0)/sums.length:0;
- main.innerHTML='<div class="section-title"><h2>Last 7 days</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><button class="secondary wide date-field-button" id="history-date" aria-label="Choose diary date">'+escape(dateText(date))+' <span aria-hidden="true">▾</span></button></div>';
+ main.innerHTML='<section id="weight-section" aria-label="Weight tracking"></section><div class="section-title calorie-history-title"><h2>Calorie history</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Last 7 days: average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><button class="secondary wide date-field-button" id="history-date" aria-label="Choose diary date">'+escape(dateText(date))+' <span aria-hidden="true">▾</span></button></div>';
  const max=Math.max(1,...days.map(d=>totals(d.a).out[0]));
  for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{date=d;tab='diary';render()};$('#history-days').append(b)}
  $('#history-date').onclick=()=>openDatePicker(date,d=>{date=d;tab='diary';render()});
+ renderWeight();
 }
 // Weight is independent of calorie goals. One weigh-in per local calendar
 // day, stored in kg and displayed in the user's chosen unit.
 function renderWeight(){
+ const region=$('#weight-section');
+ if(!region)return;
  const series=weightSeries(state.weights,weightUnit),latest=series.at(-1);
- main.innerHTML='<div class="section-title weight-title"><h2>Weight</h2><label class="weight-unit"><span>Unit</span><select id="weight-unit" aria-label="Weight unit"><option value="lb">lb</option><option value="kg">kg</option></select></label></div>'+
+ region.innerHTML='<div class="section-title weight-title"><h2>Weight</h2><label class="weight-unit"><span>Unit</span><select id="weight-unit" aria-label="Weight unit"><option value="lb">lb</option><option value="kg">kg</option></select></label></div>'+
  '<section class="card weight-overview"><p class="kicker">Latest weight</p><div class="weight-number">'+(latest?fmt(latest.value,2)+' <span>'+weightUnit+'</span>':'—')+'</div><p>'+(latest?escape(labelDate(latest.date)):'Record a weigh-in to get started.')+'</p><button class="primary wide" id="log-weight">+ Log weight</button></section>'+
  '<section class="card weight-graph"><h3>Weight over time</h3><div id="weight-chart"></div><div class="weight-ranges" role="group" aria-label="Weight graph time range">'+WEIGHT_RANGES.map(([key,label])=>'<button type="button" data-range="'+key+'" aria-pressed="'+(weightRange===key)+'">'+label+'</button>').join('')+'</div></section><div class="section-title"><h2>Weigh-ins</h2><span class="pill">'+series.length+'</span></div><div class="food-list" id="weight-log"></div><button type="button" class="secondary wide weight-show-all" id="weight-show-all" aria-controls="weight-log" aria-expanded="false" hidden>Show all</button>';
  $('#weight-unit').value=weightUnit;
  $('#weight-unit').onchange=e=>{weightUnit=e.target.value;try{localStorage.setItem(KEY_WEIGHT_UNIT,weightUnit)}catch{}renderWeight()};
  $('#log-weight').onclick=()=>openWeight();
- main.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
+ region.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
   weightRange=b.dataset.range;try{localStorage.setItem(KEY_WEIGHT_RANGE,weightRange)}catch{}
-  main.querySelectorAll('[data-range]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.range===weightRange)));
+  region.querySelectorAll('[data-range]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.range===weightRange)));
   drawWeightChart();
  });
  $('#weight-show-all').onclick=()=>{showAllWeights=!showAllWeights;renderWeightHistory()};
@@ -631,7 +634,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=39');
+  const {decode}=await import('./decoder.mjs?v=40');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

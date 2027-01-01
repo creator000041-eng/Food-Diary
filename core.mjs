@@ -1,5 +1,5 @@
 // The current view is only a device preference, never diary or sync data.
-export function restoreTab(...candidates){return candidates.find(v=>['diary','history','weight','foods'].includes(v))??'diary'}
+export function restoreTab(...candidates){const saved=candidates.find(v=>['diary','history','weight','foods'].includes(v));return saved==='weight'?'history':saved??'diary'}
 // Choose an axis once per gesture. After a left swipe starts, vertical drift
 // must not affect either the slider position or the deletion threshold.
 export function swipeIntent(dx,dy){

@@ -42,8 +42,9 @@ assert.equal(calendarDays(2026,12),31);
 assert.equal(wheelDate(2024,2,31),'2024-02-29');
 assert.equal(wheelDate(2025,2,31),'2025-02-28');
 assert.equal(wheelDate(2026,12,1),'2026-12-01');
-for(const tab of ['diary','history','weight','foods'])assert.equal(restoreTab(tab,'diary'),tab);
-assert.equal(restoreTab('invalid','weight'),'weight');
+for(const tab of ['diary','history','foods'])assert.equal(restoreTab(tab,'diary'),tab);
+assert.equal(restoreTab('weight','diary'),'history');
+assert.equal(restoreTab('invalid','weight'),'history');
 assert.equal(restoreTab(null,undefined),'diary');
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
@@ -234,6 +235,9 @@ assert.ok(css.includes('#search-scroll{flex:1 1 0;min-height:0;overflow-y:auto')
 assert.ok(app.includes('visualViewport'));
 assert.ok(app.includes('tab=savedTab()'));
 assert.ok(app.includes('rememberTab(tab)'));
+assert.ok(!html.includes('data-tab="weight"'));
+assert.ok(app.indexOf('id="weight-section"')<app.indexOf('Calorie history'));
+
 assert.ok(app.includes("$('#log-weight').onclick=()=>openWeight();"));
 assert.ok(app.includes('search-display-unit'));
 assert.ok(!/['\x22>]\s*kcal\b/i.test(app));

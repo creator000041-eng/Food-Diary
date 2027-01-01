@@ -1,4 +1,4 @@
-import {blank,validateState} from './core.mjs?v=39';
+import {blank,validateState} from './core.mjs?v=40';
 
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // Cloud order is canonical. Append new log entries and prepend new saved foods.

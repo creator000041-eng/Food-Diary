@@ -164,7 +164,7 @@ on return after a minute and every 30 minutes while active. Updates wait for
 open dialogs, sync, and temporary notices such as Undo before reloading.
 
 ### Weight log
-Use the Weight tab to record a dated weigh-in, edit or remove previous
+At the top of History, record a dated weigh-in, edit or remove previous
 records, switch between lb and kg, and see a chronological line graph.
 One record per date; units are display-only, with kg stored internally.
 No goals or weight-loss recommendations are added. Weigh-ins are included
