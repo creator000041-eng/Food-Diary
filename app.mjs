@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=33';
-import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=33';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=34';
+import {swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=34';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
@@ -204,45 +204,44 @@ function diaryCard(entry){
    {duration:185,easing:'cubic-bezier(.18,.8,.25,1)'});
   settling.onfinish=()=>card.classList.remove('dragging');
  }
- row.onpointerdown=ev=>{
-  if(!ev.isPrimary||ev.button!==0)return;
+ function begin(id,kind,x,y,time){
   settling?.cancel();
-  card.classList.remove('dragging');
+  card.classList.remove('dragging','ready');
+  row.style.removeProperty('transform');
   dragged=false;
-  start={id:ev.pointerId,x:ev.clientX,y:ev.clientY,width:card.clientWidth,
-   peak:0,samples:[[ev.timeStamp,0]]};
-  row.setPointerCapture(ev.pointerId);
- };
- function motion(ev){
-  const dx=start.x-ev.clientX,dy=Math.abs(start.y-ev.clientY);
-  const {samples,width}=start;
-  // Only recent travel counts as a flick. A pause clears momentum.
-  samples.push([ev.timeStamp,dx]);
-  while(samples.length>1&&ev.timeStamp-samples[0][0]>90)samples.shift();
-  const [time,position]=samples[0];
-  const speed=(dx-position)/Math.max(16,ev.timeStamp-time);
-  start.peak=Math.max(start.peak,dx);
-  const reversing=start.peak-dx>12;
-  const threshold=Math.min(150,width*.38);
-  const flick=dx>=Math.min(80,width*.22)&&speed>=.75;
-  const commit=!reversing&&dx>dy*1.5&&(dx>=threshold||flick);
-  return {dx,dy,speed,commit};
+  start={id,kind,x,y,width:card.clientWidth,peak:0,samples:[[time,0]]};
  }
- row.onpointermove=ev=>{
-  if(!start||ev.pointerId!==start.id)return;
-  const {dx,dy,commit}=motion(ev);
+ function motion(x,time){
+  const dx=start.x-x,{samples,width}=start;
+  // Only recent horizontal travel counts as a flick. A pause clears momentum.
+  samples.push([time,dx]);
+  while(samples.length>1&&time-samples[0][0]>90)samples.shift();
+  const [first,position]=samples[0];
+  const speed=(dx-position)/Math.max(16,time-first);
+  start.peak=Math.max(start.peak,dx);
+  return {dx,speed,commit:swipeCommit(dx,start.peak,width,speed)};
+ }
+ function move(x,y,time,touchEvent=null){
   if(!dragged){
-   if(Math.max(Math.abs(dx),dy)<7)return;
-   if(dx<dy*1.5||dx<=0){reset();return}
+   const intent=swipeIntent(start.x-x,y-start.y);
+   if(intent==='pending')return;
+   if(intent==='native'){reset();return}
+   // iOS can give a vertical pan to the browser if only Pointer Events
+   // are used. Claim this touch before its default scroll starts.
+   if(touchEvent&&!touchEvent.cancelable){reset();return}
    dragged=true;
    card.classList.add('dragging');
   }
+  if(touchEvent){
+   if(!touchEvent.cancelable){reset();return}
+   touchEvent.preventDefault();
+  }
+  const {dx,commit}=motion(x,time);
   row.style.transform='translateX(-'+Math.max(0,dx)+'px)';
   card.classList.toggle('ready',commit);
- };
- row.onpointerup=ev=>{
-  if(!start||ev.pointerId!==start.id)return;
-  const {dx,speed,commit}=motion(ev);
+ }
+ function finish(x,time){
+  const {dx,speed,commit}=motion(x,time);
   if(!dragged||!commit){reset();return}
   const {width}=start;
   start=null;
@@ -263,7 +262,36 @@ function diaryCard(entry){
    {delay:duration*.45,duration:155,easing:'ease-out',fill:'forwards'});
   collapse.onfinish=()=>card.remove();
  };
- row.onpointercancel=row.onlostpointercapture=ev=>{if(start?.id===ev.pointerId)reset()};
+ // Touch Events are used only for fingers, so preventDefault can keep the
+ // gesture locked on Safari without disabling ordinary vertical scrolling.
+ row.addEventListener('touchstart',ev=>{
+  if(ev.touches.length!==1){reset();return}
+  const p=ev.changedTouches[0];
+  begin(p.identifier,'touch',p.clientX,p.clientY,ev.timeStamp);
+ },{passive:true});
+ row.addEventListener('touchmove',ev=>{
+  if(start?.kind!=='touch')return;
+  if(ev.touches.length!==1){reset();return}
+  const p=Array.from(ev.touches).find(p=>p.identifier===start.id);
+  if(p)move(p.clientX,p.clientY,ev.timeStamp,ev);
+ },{passive:false});
+ row.addEventListener('touchend',ev=>{
+  if(start?.kind!=='touch')return;
+  const p=Array.from(ev.changedTouches).find(p=>p.identifier===start.id);
+  if(!p)return;
+  if(dragged&&ev.cancelable)ev.preventDefault();
+  if(ev.touches.length){reset();return}
+  finish(p.clientX,ev.timeStamp);
+ },{passive:false});
+ row.addEventListener('touchcancel',()=>{if(start?.kind==='touch')reset()},{passive:true});
+ row.onpointerdown=ev=>{
+  if(ev.pointerType==='touch'||!ev.isPrimary||ev.button!==0)return;
+  begin(ev.pointerId,'pointer',ev.clientX,ev.clientY,ev.timeStamp);
+  row.setPointerCapture(ev.pointerId);
+ };
+ row.onpointermove=ev=>{if(start?.kind==='pointer'&&ev.pointerId===start.id)move(ev.clientX,ev.clientY,ev.timeStamp)};
+ row.onpointerup=ev=>{if(start?.kind==='pointer'&&ev.pointerId===start.id)finish(ev.clientX,ev.timeStamp)};
+ row.onpointercancel=row.onlostpointercapture=ev=>{if(start?.kind==='pointer'&&start.id===ev.pointerId)reset()};
  row.addEventListener('click',ev=>{
   if(dragged&&ev.detail){ev.stopImmediatePropagation();ev.preventDefault()}
  },true);
@@ -521,7 +549,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=33');
+  const {decode}=await import('./decoder.mjs?v=34');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -1012,7 +1040,7 @@ function enablePullRefresh(){
  },{passive:true});
  document.addEventListener('touchmove',ev=>{
   if(!start)return;
-  if(dialog.open||scrollY>0||ev.touches.length!==1)return cancel();
+  if(ev.defaultPrevented||dialog.open||scrollY>0||ev.touches.length!==1)return cancel();
   const point=ev.touches[0],dx=Math.abs(point.clientX-start.x),dy=point.clientY-start.y;
   if(!start.active&&Math.max(dx,Math.abs(dy))<7)return;
   if(dy<=0||dy<dx*1.05)return cancel();

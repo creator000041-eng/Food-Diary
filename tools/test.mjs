@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
+import {swipeIntent,swipeCommit,restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -23,6 +23,16 @@ import {restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrien
  assert.equal(searchLocal([],[regular],'example')[0].id,'regular');
  assert.equal(rankResults([{...regular,name:'Apple chips'},{...exact,name:'Apple, raw'}],'apple',history)[0].id,'exact');
 }
+// Once intent is left, motion and release use horizontal travel only.
+assert.equal(swipeIntent(3,4),'pending');
+assert.equal(swipeIntent(18,6),'left');
+assert.equal(swipeIntent(10,18),'native');
+assert.equal(swipeIntent(-30,0),'native');
+assert.equal(swipeCommit(160,160,400,0),true);
+assert.equal(swipeCommit(84,84,400,.9),true);
+assert.equal(swipeCommit(84,84,400,0),false);
+assert.equal(swipeCommit(160,180,400,1),false);
+assert.equal(swipeCommit(70,70,280,0),false);
 for(const tab of ['diary','history','weight','foods'])assert.equal(restoreTab(tab,'diary'),tab);
 assert.equal(restoreTab('invalid','weight'),'weight');
 assert.equal(restoreTab(null,undefined),'diary');
@@ -221,3 +231,5 @@ assert.ok(!/['\x22>]\s*kcal\b/i.test(app));
 for(const asset of ['app.mjs','style.css','manifest.webmanifest']){const path=html.match(new RegExp('(?:src|href)="(\\./'+asset.replace('.','\\.')+'\\?v=\\d+)"'))?.[1];assert.ok(path&&worker.includes(path),asset)}
 console.log('All nutrition scaling, data validation, database search, verified USDA duplicate handling and packaging tests passed.');
 await import('./test-sync.mjs');
+
+await import('./test-swipe.mjs');

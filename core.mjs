@@ -1,5 +1,18 @@
 // The current view is only a device preference, never diary or sync data.
 export function restoreTab(...candidates){return candidates.find(v=>['diary','history','weight','foods'].includes(v))??'diary'}
+// Choose an axis once per gesture. After a left swipe starts, vertical drift
+// must not affect either the slider position or the deletion threshold.
+export function swipeIntent(dx,dy){
+ dy=Math.abs(dy);
+ if(Math.max(Math.abs(dx),dy)<7)return 'pending';
+ return dx>0&&dx>=dy*1.5?'left':'native';
+}
+export function swipeCommit(dx,peak,width,speed){
+ const reversing=peak-dx>12;
+ const threshold=Math.min(150,width*.38);
+ const flick=dx>=Math.min(80,width*.22)&&speed>=.75;
+ return !reversing&&(dx>=threshold||flick);
+}
 export const MEALS=['Breakfast','Lunch','Dinner','Snacks'];
 export const LABELS=['Calories','Protein','Carbs','Fat'];
 export const LIMIT=100000;
