@@ -1,7 +1,8 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=27';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=27';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=28';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightId,weightValue,makeWeight,weightSeries,weightGraph} from './core.mjs?v=28';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
-const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
+const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit';
+let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 let state=blank(),rows=[],tab='diary',date=today(),selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
@@ -31,7 +32,7 @@ function status(message){
 }
 function persist(diary,config){
  const raw=JSON.stringify(config?{...diary,sync:config}:diary);
- if((link||config)&&localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
+ if(localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
  try{localStorage.setItem(KEY,raw)}catch(err){
   if(err.name!=='QuotaExceededError')throw err;
   localStorage.removeItem(productKey);localStorage.setItem(KEY,raw);
@@ -94,7 +95,7 @@ function syncSettings(){
   panel.append(label,buttons);
   return;
  }
- panel.innerHTML+='<p>Off · saved on this device</p><details class="source-info"><summary>Set up encrypted sync</summary><p>Connect both devices to your own <a href="https://github.com/creator000041-eng/Food-Diary/blob/main/cloud/README.md" target="_blank" rel="noopener noreferrer">free Cloudflare Worker</a>. Sync combines entries, favorites and custom foods. Edits and deletions sync too. Back up both devices first. Keep your pairing code private.</p><details><summary>First device setup</summary><button type="button" id="generate" class="secondary wide">Generate pairing code</button><div id="pair-info" hidden><p>Save the pairing code below in a password manager. Enter only the server token as ACCESS_TOKEN in Cloudflare.</p><label class="form-field"><span>Server token</span><input readonly id="server-token"></label><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/creator000041-eng/Food-Diary" target="_blank" rel="noopener noreferrer">Deploy to Cloudflare</a></div></details><label class="form-field"><span>Worker URL</span><input type="url" id="sync-url" placeholder="https://…workers.dev" autocomplete="off"></label><label class="form-field"><span>Pairing code</span><input id="sync-code" type="password" autocomplete="off"></label><button class="primary wide" id="connect">Enable encrypted sync</button><p role="alert" id="sync-error"></p></details>';
+ panel.innerHTML+='<p>Off · saved on this device</p><details class="source-info"><summary>Set up encrypted sync</summary><p>Connect both devices to your own <a href="https://github.com/creator000041-eng/Food-Diary/blob/main/cloud/README.md" target="_blank" rel="noopener noreferrer">free Cloudflare Worker</a>. Sync combines entries, favorites, custom foods and weight logs. Edits and deletions sync too. Back up both devices first. Keep your pairing code private.</p><details><summary>First device setup</summary><button type="button" id="generate" class="secondary wide">Generate pairing code</button><div id="pair-info" hidden><p>Save the pairing code below in a password manager. Enter only the server token as ACCESS_TOKEN in Cloudflare.</p><label class="form-field"><span>Server token</span><input readonly id="server-token"></label><a href="https://deploy.workers.cloudflare.com/?url=https://github.com/creator000041-eng/Food-Diary" target="_blank" rel="noopener noreferrer">Deploy to Cloudflare</a></div></details><label class="form-field"><span>Worker URL</span><input type="url" id="sync-url" placeholder="https://…workers.dev" autocomplete="off"></label><label class="form-field"><span>Pairing code</span><input id="sync-code" type="password" autocomplete="off"></label><button class="primary wide" id="connect">Enable encrypted sync</button><p role="alert" id="sync-error"></p></details>';
  $('#generate').onclick=async()=>{
   const field=$('#sync-code');
   if(field.value&&!confirm('Replace the code in this form? This will not unlock an existing diary.'))return;
@@ -140,7 +141,7 @@ function entryLabel(e){return (isCup(e.unit)?fmt(e.qty,3)+' cup'+(e.qty===1?'':'
 function itemRow(food,sub,value,fn){let b=document.createElement('button');b.type='button';b.className='food-row';let detail=document.createElement('div'),n=document.createElement('div'),s=document.createElement('div'),v=document.createElement('div');n.className='name';n.textContent=food.name;s.className='amount';s.textContent=sub;v.className='value';v.textContent=value;detail.append(n,s);b.append(detail,v);b.onclick=fn;return b}
 function render(){
  document.querySelectorAll('.tabs [data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
- if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();
+ if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();if(tab==='weight')renderWeight();
 }
 // Version 1 backups require a legacy meal value even for ungrouped entries.
 const legacyMeal=MEALS[0];
@@ -324,6 +325,65 @@ function renderHistory(){
  for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{date=d;tab='diary';render()};$('#history-days').append(b)}
  $('#history-date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;tab='diary';render()}};
 }
+// Weight is independent of calorie goals. One weigh-in per local calendar
+// day, stored in kg and displayed in the user's chosen unit.
+function renderWeight(){
+ const series=weightSeries(state.weights,weightUnit),latest=series.at(-1);
+ main.innerHTML='<div class="section-title weight-title"><h2>Weight</h2><label class="weight-unit"><span>Unit</span><select id="weight-unit" aria-label="Weight unit"><option value="lb">lb</option><option value="kg">kg</option></select></label></div>'+
+ '<section class="card weight-overview"><p class="kicker">Latest weight</p><div class="weight-number">'+(latest?fmt(latest.value,2)+' <span>'+weightUnit+'</span>':'—')+'</div><p>'+(latest?escape(labelDate(latest.date)):'Record a weigh-in to get started.')+'</p><button class="primary wide" id="log-weight">+ Log weight</button></section>'+
+ '<section class="card weight-graph"><h3>Weight over time</h3><div id="weight-chart"></div></section><div class="section-title"><h2>Weigh-ins</h2><span class="pill">'+series.length+'</span></div><div class="food-list" id="weight-log"></div>';
+ $('#weight-unit').value=weightUnit;
+ $('#weight-unit').onchange=e=>{weightUnit=e.target.value;try{localStorage.setItem(KEY_WEIGHT_UNIT,weightUnit)}catch{}renderWeight()};
+ $('#log-weight').onclick=()=>openWeight(state.weights.find(w=>w.date===today())??null);
+ const graph=weightGraph(state.weights,weightUnit),chart=$('#weight-chart');
+ if(!graph){chart.innerHTML='<p class="empty">Your graph will appear after your first weigh-in.</p>'}
+ else{
+  const x1=52,x2=345,y1=18,y2=178;
+  const dots=graph.points.map(p=>[x1+p.x*(x2-x1),y1+p.y*(y2-y1)]);
+  const coords=dots.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join(' ');
+  const tickLines=Array.from({length:4},(_,i)=>{
+   const y=y1+i*(y2-y1)/3,value=graph.hi-i*(graph.hi-graph.lo)/3;
+   return '<line x1="'+x1+'" x2="'+x2+'" y1="'+y+'" y2="'+y+'" class="weight-grid"/><text x="'+(x1-7)+'" y="'+(y+4)+'" text-anchor="end">'+escape(fmt(value,1))+'</text>';
+  }).join('');
+  const first=series[0].date,last=latest.date,short=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',...(first.slice(0,4)!==last.slice(0,4)?{year:'2-digit'}:{})});
+  const dateLabels=first===last?'<text x="'+((x1+x2)/2)+'" y="204" text-anchor="middle">'+escape(short(first))+'</text>':'<text x="'+x1+'" y="204">'+escape(short(first))+'</text><text x="'+x2+'" y="204" text-anchor="end">'+escape(short(last))+'</text>';
+  chart.innerHTML='<svg class="weight-line-chart" viewBox="0 0 360 216" role="img" aria-label="Weight in '+weightUnit+' from '+first+' to '+last+'; latest '+fmt(latest.value,2)+' '+weightUnit+'"><g class="weight-labels">'+tickLines+dateLabels+'</g>'+(dots.length>1?'<polyline class="weight-line" points="'+coords+'"/>':'')+dots.map(([x,y])=>'<circle class="weight-point" cx="'+x.toFixed(2)+'" cy="'+y.toFixed(2)+'" r="'+(dots.length>100?2:4)+'"/>').join('')+'</svg>';
+ }
+ const list=$('#weight-log');
+ for(const w of series.slice().reverse()){
+  const row=itemRow({name:labelDate(w.date)},w.date,fmt(w.value,2)+' '+weightUnit,()=>openWeight(w));
+  row.setAttribute('aria-label','Edit weight on '+w.date+', '+fmt(w.value,2)+' '+weightUnit);
+  list.append(row);
+ }
+ if(!series.length)list.innerHTML='<p class="empty">No weigh-ins logged</p>';
+}
+function openWeight(original=null){
+ modal(original?'Edit weight':'Log weight');
+ body.innerHTML='<form id="weight-form"><label class="form-field"><span>Date</span><input type="date" id="weight-date" required value="'+(original?.date??today())+'"></label><label class="form-field"><span>Weight ('+weightUnit+')</span><input id="weight-amount" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="Enter weight" value="'+(original?Number(weightValue(original.kg,weightUnit).toFixed(2)):'')+'"></label><p class="result-note">One weigh-in per date. '+(link?'Saved with your encrypted diary.':'Saved on this device.')+'</p><button class="primary wide" type="submit">Save weight</button></form>';
+ const dateField=$('#weight-date'),amount=$('#weight-amount');
+ $('#weight-form').onsubmit=ev=>{
+  ev.preventDefault();
+  try{
+   const w=makeWeight(dateField.value,Number(amount.value),weightUnit);
+   const existing=state.weights.find(x=>x.id===w.id);
+   if(existing&&existing.id!==original?.id&&!confirm('Replace the existing weigh-in for '+labelDate(w.date)+'?'))return;
+   // Preserve the precise stored value if the rounded edit field is unchanged.
+   if(original&&Number(amount.value)===Number(weightValue(original.kg,weightUnit).toFixed(2)))w.kg=original.kg;
+   const before=state.weights;
+   state.weights=before.filter(x=>x.id!==w.id&&x.id!==original?.id).concat(w);
+   if(!save()){state.weights=before;toast('Could not save weight. Try again after reloading.');return}
+   dialog.close();render();toast('Weight saved');
+  }catch(err){toast(err.message||'Enter a valid weight.')}
+ };
+ if(original){
+  const del=action('Remove weigh-in',()=>{
+   if(!confirm('Remove this weigh-in?'))return;
+   const before=state.weights;state.weights=before.filter(w=>w.id!==original.id);
+   if(!save()){state.weights=before;toast('Could not remove weigh-in');return}
+   dialog.close();render();toast('Weigh-in removed');
+  },'danger wide');del.style.marginTop='12px';body.append(del)
+ }
+}
 function renderFoods(){
  main.innerHTML='<div class="section-title"><h2>Favorites</h2><button class="text-button" id="custom-food">+ Custom food</button></div>'+displaySelector('my-display-unit')+'<div class="food-list" id="favorites"></div><div class="section-title"><h2>Custom foods</h2></div><div class="food-list" id="custom-list"></div>';
  $('#my-display-unit').onchange=e=>{setDisplayUnit(e.target.value);renderFoods()};
@@ -417,7 +477,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=27');
+  const {decode}=await import('./decoder.mjs?v=28');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -754,10 +814,10 @@ function openCustom(query='',original=null){
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 function settings(){
- modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods and favorites live in this browser. Optional sync sends an encrypted copy to your Worker. The USDA key stays local. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
+ modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods, favorites and weight logs live in this browser. Optional sync sends an encrypted copy to your Worker. The USDA key stays local. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
  syncSettings();
  $('#key-save').onclick=()=>{try{const k=$('#api-key').value.trim();if(k)localStorage.setItem(KEY_API,k);else localStorage.removeItem(KEY_API);toast('Key saved on this device')}catch{toast('This browser could not store the key.')}};
- $('#export').onclick=backup;$('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' entries from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
+ $('#export').onclick=backup;$('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' food entries and '+s.weights.length+' weigh-ins from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
 }
 dialog.addEventListener('close',scheduleSync);
 window.addEventListener('online',scheduleSync);
@@ -766,8 +826,7 @@ window.addEventListener('storage',ev=>{
  if(ev.key!==KEY||!ev.newValue)return;
  try{
   const next=JSON.parse(ev.newValue);
-  if(!link&&!next.sync)return;
-  if(dialog.open||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
+    if(dialog.open||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
    warning('Diary changed in another tab. Reload before editing.');return;
   }
   controller?.abort();state=validateState(next);stored=ev.newValue;link=next.sync??null;

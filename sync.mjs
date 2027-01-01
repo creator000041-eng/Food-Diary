@@ -1,10 +1,11 @@
-import {blank,validateState} from './core.mjs?v=27';
+import {blank,validateState} from './core.mjs?v=28';
 
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // Cloud order is canonical. Append new log entries and prepend new saved foods.
 export function merge(base,local,cloud,choice){
+ [base,local,cloud]=[base,local,cloud].map(validateState);
  const result=blank(),conflicts=[];
- for(const group of ['entries','favorites','custom']){
+ for(const group of ['entries','favorites','custom','weights']){
   const [before,here,there]=[base,local,cloud].map(d=>{
    const map=new Map(d[group].map(item=>[item.id,item]));
    if(map.size!==d[group].length)throw Error('Duplicate IDs. Export a backup before syncing.');
@@ -18,7 +19,7 @@ export function merge(base,local,cloud,choice){
    if(same(a,b)||same(a,old))keep=b;
    else if(same(b,old))keep=a;
    else{
-    conflicts.push((a??b).food?.name??(a??b).name);
+    conflicts.push(group==='weights'?'Weight on '+(a??b).date:(a??b).food?.name??(a??b).name);
     keep=choice==='cloud'?b:a;
    }
    if(keep)result[group].push(keep);

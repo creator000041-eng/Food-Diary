@@ -124,8 +124,38 @@ export function withServingWeight(f,grams){
 export function nutrients(f,qty,mult){if(!validFood(f)||!finite(qty)||qty<=0||!finite(mult)||mult<=0)throw Error('Enter a positive quantity.');let scale=qty*mult/(f.basis==='100g'?100:1);if(scale>LIMIT)throw Error('Quantity is too large.');return f.n.map(v=>v===null?null:v*scale)}
 export function totals(entries){const out=[0,0,0,0],incomplete=[false,false,false,false];for(const e of entries){const vals=nutrients(e.food,e.qty,e.mult);vals.forEach((v,i)=>{if(v===null)incomplete[i]=true;else out[i]+=v})}return {out,incomplete}}
 export function validEntry(e){try{return e&&typeof e.id==='string'&&e.id.length<=200&&validDate(e.date)&&MEALS.includes(e.meal)&&typeof e.unit==='string'&&e.unit.length<=150&&nutrients(e.food,e.qty,e.mult).every(v=>v===null||Number.isFinite(v))}catch{return false}}
-export function validateState(s){if(!s||s.version!==1||!Array.isArray(s.entries)||!Array.isArray(s.favorites)||!Array.isArray(s.custom)||s.entries.length>50000||s.favorites.length>5000||s.custom.length>5000||!s.entries.every(validEntry)||!s.favorites.every(validFood)||!s.custom.every(validFood)||new Set(s.entries.map(e=>e.id)).size!==s.entries.length)throw Error('This is not a valid Food Diary backup.');return {version:1,entries:s.entries,favorites:s.favorites,custom:s.custom}}
-export const blank=()=>({version:1,entries:[],favorites:[],custom:[]});
+// Version 2 adds a private weigh-in collection. Older version 1 backups
+// migrate losslessly; old clients reject V2 instead of silently dropping it.
+export const KG_PER_LB=0.45359237;
+export const weightId=date=>'weight:'+date;
+export function validWeight(w){
+ return !!w&&validDate(w.date)&&w.id===weightId(w.date)&&finite(w.kg)&&w.kg>0;
+}
+export function weightValue(kg,unit='lb'){return unit==='kg'?kg:kg/KG_PER_LB}
+export function makeWeight(date,value,unit='lb'){
+ if(!['lb','kg'].includes(unit)||!Number.isFinite(value)||value<=0)throw Error('Enter a positive weight.');
+ const kg=unit==='kg'?value:value*KG_PER_LB;
+ const record={id:weightId(date),date,kg};
+ if(!validWeight(record))throw Error('Check the date and weight.');
+ return record;
+}
+export function weightSeries(weights,unit='lb'){
+ return weights.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>({...w,value:weightValue(w.kg,unit)}));
+}
+export function weightGraph(weights,unit='lb'){
+ const series=weightSeries(weights,unit);if(!series.length)return null;
+ const stamp=w=>Date.parse(w.date+'T00:00:00Z');
+ const start=stamp(series[0]),end=stamp(series.at(-1)),min=Math.min(...series.map(w=>w.value)),max=Math.max(...series.map(w=>w.value));
+ const pad=Math.max((max-min)*0.12,Math.max(max,1)*0.01,0.1),lo=Math.max(0,min-pad),hi=max+pad;
+ return {series,lo,hi,points:series.map(w=>({x:end===start?0.5:(stamp(w)-start)/(end-start),y:(hi-w.value)/(hi-lo)}))};
+}
+export function validateState(s){
+ if(!s||![1,2].includes(s.version)||!Array.isArray(s.entries)||!Array.isArray(s.favorites)||!Array.isArray(s.custom)||s.entries.length>50000||s.favorites.length>5000||s.custom.length>5000||!s.entries.every(validEntry)||!s.favorites.every(validFood)||!s.custom.every(validFood)||new Set(s.entries.map(e=>e.id)).size!==s.entries.length)throw Error('This is not a valid Food Diary backup. Update Food Diary if needed.');
+ const weights=s.version===1&&s.weights===undefined?[]:s.weights;
+ if(!Array.isArray(weights)||weights.length>50000||!weights.every(validWeight)||new Set(weights.map(w=>w.id)).size!==weights.length)throw Error('This backup contains invalid weight records.');
+ return {version:2,entries:s.entries,favorites:s.favorites,custom:s.custom,weights:weights.map(w=>({id:w.id,date:w.date,kg:w.kg}))};
+}
+export const blank=()=>({version:2,entries:[],favorites:[],custom:[],weights:[]});
 export function normalize(s){return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
 const stem=w=>w.length>4&&w.endsWith('ies')?w.slice(0,-3)+'y':w.length>4&&w.endsWith('oes')?w.slice(0,-2):w.length>3&&w.endsWith('s')&&!w.endsWith('ss')?w.slice(0,-1):w;
 const aliases=new Map([

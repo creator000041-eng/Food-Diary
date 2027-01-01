@@ -182,3 +182,17 @@ dialog:not(.search-mode) #scan{display:none}
  .add-result,.quick-button,.amount-option{transition:transform 110ms ease-out,opacity 110ms}
  .add-result:active,.quick-button:active,.amount-option:active{transform:scale(.96)}
 }
+
+/* Private, neutral weight history. */
+.weight-title{margin-top:10px}
+.weight-unit{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:.85rem}
+.weight-unit select{background:var(--field);border:1px solid var(--line);min-height:38px;border-radius:10px;padding:5px 12px;color:var(--ink);font-size:16px}
+.weight-overview .weight-number{font-size:clamp(36px,10vw,50px);font-weight:750;letter-spacing:-1.7px;line-height:1.2;margin:7px 0;font-variant-numeric:tabular-nums}
+.weight-number span{color:var(--muted);font-size:20px;font-weight:500;letter-spacing:0}
+.weight-overview .primary{margin-top:18px}
+.weight-graph{overflow:hidden}
+.weight-line-chart{width:100%;display:block;max-height:290px;margin-top:10px}
+.weight-grid{stroke:var(--line);stroke-width:1}
+.weight-labels{fill:var(--muted);font:12px system-ui,sans-serif}
+.weight-line{stroke:var(--accent);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.weight-point{fill:var(--accent);stroke:var(--card);stroke-width:1.5}

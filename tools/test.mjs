@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit} from '../core.mjs';
+import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -35,6 +35,29 @@ const state={...blank(),entries:[entry],favorites:[banana],custom:[custom]};
 assert.deepEqual(validateState(JSON.parse(JSON.stringify(state))),state);assert.deepEqual(totals(state.entries),{out:[240,8,40,0],incomplete:[false,false,false,true]});
 assert.throws(()=>validateState({...state,entries:[{...entry,qty:-1}]}));
 assert.throws(()=>validateState({...state,entries:[{...entry,date:'2026-02-31'}]}));assert.throws(()=>nutrients(custom,0,1));
+// Old backups migrate without losing the food diary.
+const oldBackup={version:1,entries:[entry],favorites:[banana],custom:[custom]};
+assert.deepEqual(validateState(oldBackup),state);
+const w1=makeWeight('2026-12-01',150,'lb'),w2=makeWeight('2026-12-03',151,'lb'),w3=makeWeight('2026-12-09',70,'kg');
+assert.equal(w1.id,weightId(w1.date));
+assert.equal(w1.kg,150*0.45359237);
+assert.ok(Math.abs(weightValue(w1.kg,'lb')-150)<1e-9);
+assert.equal(weightValue(w3.kg,'kg'),70);
+assert.ok(validWeight(w1));
+assert.throws(()=>makeWeight('2026-02-31',150,'lb'));
+assert.throws(()=>makeWeight('2026-12-09',-1,'kg'));
+assert.throws(()=>makeWeight('2026-12-09',NaN,'kg'));
+assert.throws(()=>makeWeight('2026-12-09',150,'invalid'));
+const weighted={...state,weights:[w1,w2,w3]};
+assert.deepEqual(validateState(JSON.parse(JSON.stringify(weighted))),weighted);
+assert.throws(()=>validateState({...weighted,weights:[w1,w1]}));
+assert.throws(()=>validateState({...weighted,weights:[{...w1,kg:0}]}));
+assert.equal(weightGraph([]),null);
+const solo=weightGraph([w1]);assert.equal(solo.points[0].x,.5);assert.ok(Number.isFinite(solo.points[0].y));
+const graph=weightGraph([w3,w1,w2]);
+assert.deepEqual(graph.series.map(w=>w.date),[w1.date,w2.date,w3.date]);
+assert.deepEqual(graph.points.map(p=>p.x),[0,.25,1]);
+assert.ok(graph.points.every(p=>p.y>=0&&p.y<=1));
 assert.equal(shiftDay('2026-12-31',1),'2027-01-01');
 for(const q of ['banana','chicken breast','peanut butter','yogurt','white rice','cheerios','scrambled egg']){const started=performance.now(),hits=searchLocal(rows,[],q);assert.ok(hits.length>0,q);console.log(q,'→',hits[0].name,'('+Math.round(performance.now()-started)+'ms)')}
 const sample=JSON.parse(fs.readFileSync('tools/usda-branded-fixture.json','utf8'));const fdc=fromFdc(sample);assert.ok(validFood(fdc));assert.equal(fdc.n[0],359);assert.equal(fdc.n[1],12.8);

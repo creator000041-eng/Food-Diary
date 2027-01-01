@@ -43,7 +43,7 @@ minute while visible. It waits for editors to close. Use **Sync now** in Setting
 before switching devices. A closed iPhone app cannot sync in the background.
 Changes made offline stay on the device until the next successful sync.
 
-Different IDs are combined, even if two logs look alike. Edits and deletions
+Different IDs are combined, even if two food logs look alike. Weight records have one ID per date and sync with the encrypted diary. Refresh both devices to the latest version before using weight logging. Older clients cannot open a v2 diary; no Worker redeployment is needed. Edits and deletions
 propagate. Conflicting changes to the same ID pause automatic sync. Export
 both copies before resolving conflicts via Sync now. The choice applies to all
 conflicting records. Disconnect before restoring an older backup. Reconnecting
