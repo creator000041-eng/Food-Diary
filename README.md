@@ -178,3 +178,5 @@ Adding a weigh-in always starts a new entry, even when today already has a readi
 The Weight chart uses a shape-preserving curved line through actual logged measurements, without extrapolation or invented peaks. Range controls directly underneath filter the graph to the past 3 months, 6 months, year or all time. The latest three weigh-ins appear below; Show all reveals the complete list independently of the graph range.
 
 Refreshing the app (including pull-to-refresh and service-worker updates) preserves the selected Diary, History, Weight or My foods tab. The preference is stored on this device only.
+
+Slice portions: choose Cal per → 1 slice or use the Unit picker. The app uses the food's own measured slices, including records whose documented pie/pizza/cake wedge is called a piece, and scales explicit multi-slice labels to one slice. For finished pie the standard slice is preferred over an entire pie; ingredient-only fillings and pie mixes rank lower unless requested. If no slice weight exists, enter measured grams per slice; no assumed generic slice weight is used. Custom foods can include a measured slice weight.

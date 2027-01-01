@@ -79,6 +79,28 @@ export function estimateCup(f){
  const reference=cupReferences.find(([pattern])=>pattern.test(name));
  return reference?{grams:reference[2],source:'USDA FDC '+reference[1]}:null;
 }
+// A slice must be backed by the food's own recorded portion weight.
+export const isSlice=name=>/^1\s+(?:[\w/-]+\s+){0,8}(?:piece\/)?slice(?=$|[ ,(])/i.test(name);
+export function sliceable(name){
+ const n=normalize(name);
+ return /\b(?:pies?|pizzas?|cakes?|cheesecake|torte|bread|loaf)\b/.test(n)&&!/\bpie (?:filling|fillings|crust|shell|mix|spice)\b/.test(n)&&!/\b(?:dry mix|snack cakes|bread sticks)\b/.test(n);
+}
+function sliceOption(f,label,grams){
+ const serving=label.match(/^1 serving \((.+)\)$/i),text=(serving?.[1]??label).trim();
+ if(serving&&isSlice(text))return [text,grams];
+ // Labels such as "2 slices (56 g)" give a known weight per slice.
+ const count=text.match(/^(\d+(?:\.\d+)?)\s+slices?(?:\s*\(\d+(?:\.\d+)?\s*g\))?$/i);
+ if(count&&Number(count[1])>0)return ['1 slice (from label)',grams/Number(count[1])];
+ // USDA describes many pie and pizza wedges as a piece.
+ if(sliceable(f.name)&&/\b(?:pie|pies|pizza|pizzas|cake|cakes|cheesecake|torte)\b/i.test(f.name)&&/^1 piece(?=$|[ ,(])/i.test(text)&&!/\b(?:individually wrapped|bite size|miniature)\b/i.test(text))
+  return [text.replace(/^1 piece/i,'1 slice'),grams];
+ return null;
+}
+function preferredSliceIndex(opts){
+ let index=opts.findIndex(([n])=>/^1 (?:slice$|regular slice\b|medium or regular slice\b)/i.test(n));
+ if(index<0)index=opts.findIndex(([n])=>isSlice(n)&&!/\b(?:mini|small|large|thin|thick)\b/i.test(n));
+ if(index<0)index=opts.findIndex(([n])=>isSlice(n));return index;
+}
 export function options(f){
  if(f.basis==='serving')return [['Serving',1]];
  const opts=[['Grams',1],['Ounces',28.349523125],...f.portions];
@@ -91,13 +113,23 @@ export function options(f){
   const estimate=estimateCup(f);
   if(estimate)opts.push(['1 cup (estimated)',estimate.grams]);
  }
+ for(const [name,grams] of f.portions){
+  if(isSlice(name))continue;
+  const slice=sliceOption(f,name,grams);
+  if(slice&&finite(slice[1])&&slice[1]>0&&!opts.some(([n,w])=>isSlice(n)&&w===slice[1]))opts.push(slice);
+ }
  return opts;
 }
 // Food Calories are numerically identical to kcal. Keep stored nutrition
 // on its original basis; only scale the displayed/logged quantity.
-export const DISPLAY_UNITS=[['serving','Serving / portion'],['cup','1 cup'],['g','1 gram'],['oz','1 ounce (weight)'],['100g','100 grams']];
+export const DISPLAY_UNITS=[['serving','Serving / portion'],['cup','1 cup'],['slice','1 slice'],['g','1 gram'],['oz','1 ounce (weight)'],['100g','100 grams']];
 export const validDisplayUnit=mode=>DISPLAY_UNITS.some(([id])=>id===mode);
 export function portionView(f,mode='serving'){
+ if(mode==='slice'){
+  const opts=options(f),index=f.basis==='100g'?preferredSliceIndex(opts):-1;
+  if(index<0)return {...portionView(f,'serving'),fallback:true,detail:'Slice weight unavailable'};
+  const [name,mult]=opts[index];return {index,qty:1,mult,label:'slice',detail:name+' · '+Number(mult.toFixed(2))+' g'};
+ }
  if(mode==='cup'){
   const opts=options(f);
   let index=opts.findIndex(([n])=>/^1 cup$/i.test(n));
@@ -112,7 +144,10 @@ export function portionView(f,mode='serving'){
  if(mode==='oz')return {index:1,qty:1,mult:opts[1][1],label:'oz',detail:''};
  if(mode==='100g')return {index:0,qty:100,mult:1,label:'100 g',detail:''};
  const original=opts.slice(0,2+f.portions.length);
- let index=original.findIndex(([name],i)=>i>1&&/^1 (serving|medium)\b/i.test(name));
+ // A finished pie or similar sliced food defaults to a documented slice,
+ // never an arbitrary whole pie or an unspecified measure.
+ let index=sliceable(f.name)?preferredSliceIndex(opts):-1;
+ if(index<0)index=original.findIndex(([name],i)=>i>1&&/^1 (serving|medium)\b/i.test(name));
  if(index<0)index=original.findIndex(([name],i)=>i>1&&/^1\s/.test(name));
  if(index<0&&original.length>2)index=2;
  if(index<0)return {index:0,qty:100,mult:1,label:'100 g',detail:'No serving size listed',fallback:true};
@@ -251,6 +286,7 @@ function exactPrepared(info,q){
  if(nw.startsWith(phrase+' '))score+=15;
  if(nw.includes(phrase))score+=6;
  for(const w of ['flour','chip','candy','tube','powder','dried','dehydrated','babyfood','infant','dessert','extract','imitation','oil','starch','crumb','syrup','cracker','cookie'])if(words.includes(w)&&!terms.includes(w))score-=72;
+ if(terms.includes('pie')&&!terms.some(t=>['filling','crust','shell','mix','spice'].includes(t))&&/\bpie (?:filling|fillings|crust|shell|mix|spice)\b/.test(info.n))score-=100;
  if(words.includes('plain')&&!terms.includes('plain'))score+=8;
  if(words.includes('raw')&&!terms.includes('raw'))score+=3;
  if(words.includes('cooked')&&!terms.includes('cooked'))score+=5;

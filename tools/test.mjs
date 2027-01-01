@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {restoreTab,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
+import {restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -191,6 +191,22 @@ for(const r of rows){
   assert.ok(view.mult>0&&Number.isFinite(nutrients(f,1,view.mult)[0]));
  }
 }
+// Slices use only the food's own recorded weight, not a guessed recipe.
+const applePie=foodFromRow(rows.find(r=>r[0]===2707995));
+const appleRecipe=foodFromRow(rows.find(r=>r[0]===175012));
+assert.equal(searchLocal(rows,[],'apple pie')[0].id,applePie.id);
+assert.equal(searchLocal(rows,[],'pumpkin pie')[0].id,'usda:2708011');
+assert.match(searchLocal(rows,[],'pie filling')[0].name,/filling/i);
+assert.equal(portionView(applePie,'slice').mult,150);
+assert.equal(portionView(applePie,'serving').mult,150);
+assert.equal(portionView(appleRecipe,'slice').mult,155);
+assert.ok(options(appleRecipe).some(([name,g])=>isSlice(name)&&g===155));
+assert.equal(portionView({...applePie,portions:[['1 serving (2 slices)',100]]},'slice').mult,50);
+assert.equal(portionView({...applePie,portions:[]},'slice').fallback,true);
+assert.equal(portionView(custom,'slice').fallback,true);
+assert.ok(!sliceable('Apple pie filling'));
+assert.ok(portionView(foodFromRow(rows.find(r=>r[0]===171845)),'slice').fallback);
+for(const r of rows){const f=foodFromRow(r),p=portionView(f,'slice');if(!p.fallback){assert.equal(options(f)[p.index][1],p.mult);assert.ok(p.mult>0&&isSlice(options(f)[p.index][0]))}}
 for(const path of ['index.html','style.css','core.mjs','app.mjs','foods.json','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'])assert.ok(fs.statSync(path).size>0);
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('style.css','utf8'),worker=fs.readFileSync('sw.js','utf8'),app=fs.readFileSync('app.mjs','utf8');
 assert.ok(css.includes('color-scheme:dark'));

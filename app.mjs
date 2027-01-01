@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=31';
-import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=31';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=32';
+import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=32';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
@@ -501,7 +501,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=31');
+  const {decode}=await import('./decoder.mjs?v=32');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -613,7 +613,7 @@ function updateSearch(){
  result.dataset.expanded=String(expanded);
  for(const f of ordered.slice(0,limit)){
   const d=foodDisplay(f);
-  const measure=displayUnit==='cup'?d.detail:q&&displayUnit==='serving'&&!d.fallback&&d.detail
+  const measure=['cup','slice'].includes(displayUnit)?d.detail:q&&displayUnit==='serving'&&!d.fallback&&d.detail
    ?d.detail.split(' · ')[0].replace(/^1 serving(?: [(](.*)[)])?$/i,'$1'):'';
   const detail=[measure,f.source==='Open Food Facts'?f.source:''].filter(Boolean).join(' · ');
   const row=itemRow(f,detail,d.fallback?d.value:d.calories,()=>{
@@ -622,7 +622,7 @@ function updateSearch(){
   row.querySelector('.name').textContent=searchName(f);
   row.dataset.foodId=f.id;
   if(d.detail)row.setAttribute('aria-label',[f.name,d.detail,d.value,detail].filter(Boolean).join(', '));
-  if(q)fragment.append(displayUnit==='cup'&&d.fallback?row:resultWithAdd(row,f));
+  if(q)fragment.append(['cup','slice'].includes(displayUnit)&&d.fallback?row:resultWithAdd(row,f));
   else fragment.append(last.has(f.id)||savedIds.has(f.id)?quickRow(row,f,last.get(f.id)):row);
  }
  if(ordered.length>limit){
@@ -701,6 +701,7 @@ async function searchOnline(all=true){
 function openFood(f,e=null,last=null){
  if(!validFood(f))return;selected=f;editing=e;modal(e?'Edit logged food':'Add to diary');
  let opts=options(f);if(e&&!opts.some(o=>o[0]===e.unit&&o[1]===e.mult))opts.push([e.unit,e.mult]);
+ if(!e&&last?.food.basis===f.basis&&f.basis==='100g'&&(isCup(last.unit)||isSlice(last.unit))&&finite(last.mult)&&last.mult>0&&!opts.some(([u,m])=>u===last.unit&&m===last.mult))opts.push([last.unit,last.mult]);
  const preferred=portionView(f,displayUnit);
  const prior=last?.food.basis===f.basis?opts.findIndex(([u,m])=>u===last.unit&&m===last.mult):-1;
  // A specific search unit overrides a different previous unit.
@@ -716,26 +717,29 @@ function openFood(f,e=null,last=null){
   requestAnimationFrame(()=>{if(document.activeElement===field)field.select()});
  });
  const picker=$('#unit');
- // Keep stored option indices stable while grouping cup choices near grams.
+ // Keep original stored indices stable while grouping the measured choices
+ // and making an explicitly weighed cup or slice available if needed.
  const cups=Array.from(picker.options).filter(opt=>isCup(opts[Number(opt.value)][0]));
- const manualCup=opts.length;
- if(cups.length){
-  const anchor=Array.from(picker.options).slice(2).find(opt=>!cups.includes(opt))??null;
-  for(const opt of cups)picker.insertBefore(opt,anchor);
+ const slices=Array.from(picker.options).filter(opt=>isSlice(opts[Number(opt.value)][0]));
+ const anchor=Array.from(picker.options).slice(2).find(opt=>!cups.includes(opt)&&!slices.includes(opt))??null;
+ for(const opt of [...cups,...slices])picker.insertBefore(opt,anchor);
+ const manualFields=new Map();
+ function addManualMeasure(measure,enabled){
+  const index=opts.length;
+  const option=new Option(enabled?'1 '+measure+' (enter weight)':'1 '+measure+' (weight unavailable)',enabled?String(index):'unavailable-'+measure);
+  option.disabled=!enabled;picker.add(option,anchor);
+  if(!enabled)return -1;
+  opts.push(['1 '+measure,NaN]);
+  const field=document.createElement('label');field.className='form-field';field.hidden=true;
+  field.innerHTML='<span>Weight of 1 '+measure+' (g)</span><input id="measured-'+measure+'" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per '+measure+'" disabled required>';
+  $('#amount-options').before(field);
+  manualFields.set(index,{field,input:field.lastElementChild,measure});
+  return index;
  }
- if(!cups.length||cups.every(opt=>opts[Number(opt.value)][0]==='1 cup (estimated)')){
-  const canMeasure=f.basis==='100g';
-  const option=new Option(canMeasure?'1 cup (enter weight)':'1 cup (weight unavailable)',String(manualCup));
-  option.disabled=!canMeasure;
-  picker.add(option,picker.options[2+cups.length]??null);
-  if(canMeasure)opts.push(['1 cup',NaN]);
- }
+ const canMeasure=f.basis==='100g';
+ const manualCup=(!cups.length||cups.every(opt=>opts[Number(opt.value)][0]==='1 cup (estimated)'))?addManualMeasure('cup',canMeasure):-1;
+ const manualSlice=(slices.length||sliceable(f.name)||displayUnit==='slice')?addManualMeasure('slice',canMeasure):-1;
  picker.value=String(defaultOption);
- const cupField=document.createElement('label');
- cupField.className='form-field';cupField.hidden=true;
- cupField.innerHTML='<span>Weight of 1 cup (g)</span><input id="measured-cup" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup" disabled required>';
- $('#amount-options').before(cupField);
- const cupInput=$('#measured-cup');
  const source=document.createElement('details');
  source.className='source-info';
  source.innerHTML='<summary>Food details</summary><p>'+escape(f.source)+(f.barcode?' · UPC '+escape(f.barcode):'')+'</p>';
@@ -748,7 +752,7 @@ function openFood(f,e=null,last=null){
  }
  if(f.url&&/^https:\/\/(fdc\.nal\.usda\.gov|world\.openfoodfacts\.org)\//.test(f.url)){let l=document.createElement('a');l.href=f.url;l.target='_blank';l.rel='noopener noreferrer';l.textContent='View source';l.className='source-link';source.append(l)}
  const fav=$('#favorite');function favLabel(){fav.textContent=state.favorites.some(x=>x.id===f.id)?'★ Saved':'☆ Favorite'}
- function preview(){let q=amount,[name,mult]=opts[Number($('#unit').value)];try{const n=nutrients(f,q,mult);const single=nutrients(f,1,mult)[0],unitLabel=name==='Grams'?'gram':name==='Ounces'?'oz':name==='Serving'?'serving':name;$('#basis-summary').textContent=fmt(single,name==='Grams'?2:name==='Ounces'?1:0)+' Cal per '+unitLabel;$('#preview-nutrition').innerHTML='<strong>'+fmt(n[0],n[0]>0&&n[0]<10?2:0)+'</strong> Cal<div class="preview-macros">'+n.slice(1).map((v,i)=>LABELS[i+1]+': '+(v===null?'unknown':fmt(v,1)+' g')).join(' · ')+'</div>';$('#food-details').textContent=f.basis==='100g'?fmt(q*mult,1)+' g total':''}catch{$('#food-details').textContent='';$('#basis-summary').textContent='';$('#preview-nutrition').textContent=Number.isFinite(mult)?'Enter a valid positive amount.':'Enter grams per cup to calculate calories.'}}
+ function preview(){let q=amount,[name,mult]=opts[Number($('#unit').value)];try{const n=nutrients(f,q,mult);const single=nutrients(f,1,mult)[0],unitLabel=name==='Grams'?'gram':name==='Ounces'?'oz':name==='Serving'?'serving':name;$('#basis-summary').textContent=fmt(single,name==='Grams'?2:name==='Ounces'?1:0)+' Cal per '+unitLabel;$('#preview-nutrition').innerHTML='<strong>'+fmt(n[0],n[0]>0&&n[0]<10?2:0)+'</strong> Cal<div class="preview-macros">'+n.slice(1).map((v,i)=>LABELS[i+1]+': '+(v===null?'unknown':fmt(v,1)+' g')).join(' · ')+'</div>';$('#food-details').textContent=f.basis==='100g'?fmt(q*mult,1)+' g total':''}catch{$('#food-details').textContent='';$('#basis-summary').textContent='';$('#preview-nutrition').textContent=Number.isFinite(mult)?'Enter a valid positive amount.':'Enter grams per '+(manualFields.get(Number($('#unit').value))?.measure??'portion')+' to calculate calories.'}}
  const input=$('#qty'),unitSelect=$('#unit');
  const current=()=>opts[Number(unitSelect.value)];
  function updateAmount(){
@@ -758,23 +762,22 @@ function openFood(f,e=null,last=null){
  }
  function presets(){
   const grams=current()[0]==='Grams';
-  const amounts=grams?[25,50,100,150,200]:isCup(current()[0])?[0.25,0.5,0.75,1,2]:[0.5,1,1.5,2,3];
-  $('#amount-options').replaceChildren(...amounts.map(n=>action(isCup(current()[0])?({0.25:'¼',0.5:'½',0.75:'¾'}[n]??String(n)):n+(grams?' g':''),()=>{
+  const fractional=isCup(current()[0])||isSlice(current()[0]);
+  const amounts=grams?[25,50,100,150,200]:fractional?[0.25,0.5,0.75,1,2]:[0.5,1,1.5,2,3];
+  $('#amount-options').replaceChildren(...amounts.map(n=>action(fractional?({0.25:'¼',0.5:'½',0.75:'¾'}[n]??String(n)):n+(grams?' g':''),()=>{
    input.value=n;input.blur();updateAmount();
   },'amount-option')));
  }
  input.oninput=updateAmount;
  input.onfocus=()=>input.select();
- cupInput.oninput=()=>{
-  opts[manualCup][1]=cupInput.validity.valid?cupInput.valueAsNumber:NaN;
-  updateAmount();
+ for(const [index,{input:measureInput}] of manualFields)measureInput.oninput=()=>{
+  opts[index][1]=measureInput.validity.valid?measureInput.valueAsNumber:NaN;updateAmount();
  };
  unitSelect.onchange=()=>{
-  const manual=Number(unitSelect.value)===manualCup;
-  cupField.hidden=cupInput.disabled=!manual;
-  if(manual&&!Number.isFinite(current()[1])){
-   amount=1;input.value=1;
-   presets();preview();cupInput.focus();return;
+  const index=Number(unitSelect.value),measure=manualFields.get(index);
+  for(const [i,{field,input:measureInput}] of manualFields)field.hidden=measureInput.disabled=i!==index;
+  if(measure&&!Number.isFinite(current()[1])){
+   amount=1;input.value=1;presets();preview();measure.input.focus();return;
   }
   amount=weight>0?weight/current()[1]:1;
   if(!(weight>0))weight=amount*current()[1];
@@ -782,9 +785,9 @@ function openFood(f,e=null,last=null){
   presets();preview();
  };
  presets();preview();favLabel();
- if(!e&&displayUnit==='cup'&&preferred.fallback&&f.basis==='100g'&&!cups.length){
-  unitSelect.value=String(manualCup);
-  unitSelect.onchange();
+ if(!e&&preferred.fallback&&canMeasure){
+  const manual=displayUnit==='cup'?manualCup:displayUnit==='slice'?manualSlice:-1;
+  if(manual>=0){unitSelect.value=String(manual);unitSelect.onchange()}
  }
  fav.onclick=()=>{if(state.favorites.some(x=>x.id===f.id)){state.favorites=state.favorites.filter(x=>x.id!==f.id)}else state.favorites.unshift(f);save();favLabel()};
  $('#portion-form').onsubmit=ev=>{ev.preventDefault();const qty=amount,[unit,mult]=opts[Number($('#unit').value)];try{nutrients(f,qty,mult)}catch(err){toast(err.message);return}const item={id:e?.id??unique(),date:e?.date??date,meal:e?.meal??legacyMeal,food:f,qty,mult,unit};storeEntry(item,!!e)};
@@ -796,7 +799,7 @@ function openFood(f,e=null,last=null){
 }
 function openCustom(query='',original=null){
  const code=original?.barcode||(/^\d{8,14}$/.test(query)?query:'');
- modal(original?'Edit custom food':'Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
+ modal(original?'Edit custom food':'Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><label class="form-field"><span>Weight of 1 slice (g, optional)</span><input id="slice-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per slice"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
  if(code||original){
   const label=document.createElement('label');
   label.className='form-field';
@@ -806,21 +809,22 @@ function openCustom(query='',original=null){
  }
  const requireWeight=()=>{
   const field=$('#serving-grams');
-  field.required=$('#basis').value==='serving'&&$('#cup-grams').value!=='';
-  field.previousElementSibling.textContent=field.required?'Serving weight (g, required for cups)':'Serving weight (g, optional)';
+  field.required=$('#basis').value==='serving'&&($('#cup-grams').value!==''||$('#slice-grams').value!=='');
+  field.previousElementSibling.textContent=field.required?'Serving weight (g, required for measured portions)':'Serving weight (g, optional)';
  };
- $('#cup-grams').oninput=$('#basis').onchange=requireWeight;
+ $('#cup-grams').oninput=$('#slice-grams').oninput=$('#basis').onchange=requireWeight;
  if(original){
   $('#custom-name').value=original.name;
   $('#basis').value=original.basis;
   $('#serving-grams').value=original.portions.find(([u])=>u==='1 serving')?.[1]??'';
   $('#cup-grams').value=original.portions.find(([u])=>u==='1 cup')?.[1]??'';
+  $('#slice-grams').value=original.portions.find(([u])=>u==='1 slice')?.[1]??'';
   original.n.forEach((v,i)=>$('#n'+i).value=v??'');
   $('#custom-form button').textContent='Save changes';
   body.querySelector('.result-note').textContent='Past entries stay unchanged.';
   requireWeight();
  }
- $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:original?.id??('custom:'+unique()),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);const barcode=$('#custom-code')?.value;
+ $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:original?.id??('custom:'+unique()),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);if($('#slice-grams').value)food.portions.push(['1 slice',Number($('#slice-grams').value)]);const barcode=$('#custom-code')?.value;
   if(barcode){
    food.barcode=barcode;
    if(state.custom.some(x=>x.id!==food.id&&foodKey(x)===foodKey(food))){alert('This barcode is already saved.');return}
