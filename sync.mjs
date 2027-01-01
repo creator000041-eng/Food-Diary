@@ -1,12 +1,12 @@
-import {blank,validateState} from './core.mjs?v=40';
+import {blank,validateState} from './core.mjs?v=41';
 
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // Cloud order is canonical. Append new log entries and prepend new saved foods.
-export function merge(base,local,cloud,choice){
- [base,local,cloud]=[base,local,cloud].map(validateState);
+export function merge(base,local,cloud,choice,possibleBase=base){
+ [base,local,cloud,possibleBase]=[base,local,cloud,possibleBase].map(validateState);
  const result=blank(),conflicts=[];
  for(const group of ['entries','favorites','custom','weights']){
-  const [before,here,there]=[base,local,cloud].map(d=>{
+  const [before,here,there,possible]=[base,local,cloud,possibleBase].map(d=>{
    const map=new Map(d[group].map(item=>[item.id,item]));
    if(map.size!==d[group].length)throw Error('Duplicate IDs. Export a backup before syncing.');
    return map;
@@ -15,10 +15,14 @@ export function merge(base,local,cloud,choice){
   const ids=group==='entries'?[...there.keys(),...extra]:[...extra,...there.keys()];
   for(const id of ids){
    const a=here.get(id),b=there.get(id),old=before.get(id);
-   let keep;
-   if(same(a,b)||same(a,old))keep=b;
-   else if(same(b,old))keep=a;
-   else{
+   const pick=prior=>{
+    if(same(a,b)||same(a,prior))return {keep:b,conflict:false};
+    if(same(b,prior))return {keep:a,conflict:false};
+    return {keep:choice==='cloud'?b:a,conflict:true};
+   };
+   const main=pick(old),alternate=pick(possible.get(id));
+   let keep=main.keep;
+   if(main.conflict||alternate.conflict||!same(main.keep,alternate.keep)){
     conflicts.push(group==='weights'?'Weight on '+(a??b).date:(a??b).food?.name??(a??b).name);
     keep=choice==='cloud'?b:a;
    }
@@ -67,7 +71,7 @@ function encode(bytes){
 }
 
 // Compare-and-swap prevents a stale client from overwriting a newer revision.
-export async function exchange(config,local,active,signal,resolve){
+export async function exchange(config,local,active,signal,resolve,prepare){
  const {key,token}=await credentials(config.code);
  const url=endpoint(config.url);
  const headers={Authorization:'Bearer '+token};
@@ -80,24 +84,46 @@ export async function exchange(config,local,active,signal,resolve){
  const decode=async bytes=>{
   try{return await unseal(bytes,key)}catch{throw Error('Cannot open encrypted diary. Check your code.')}
  };
- const base=config.base?await decode(Uint8Array.from(atob(config.base),c=>c.charCodeAt(0)).buffer):blank();
- const cloud=response.status===204?blank():await decode(await response.arrayBuffer());
+ const decode64=encoded=>decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)).buffer);
+ let base=config.base?await decode64(config.base):blank();
+ const cloudData=response.status===204?null:await response.arrayBuffer();
+ const cloudCipher=cloudData?encode(new Uint8Array(cloudData)):null;
+ const cloud=cloudData?await decode(cloudData):blank();
+ let possibleBase=base;
+ // A previous PUT may have committed despite a timeout or reload. The
+ // staged ciphertext identifies an exact acknowledgement on the next GET.
+ if(config.flight){
+  const flight=config.flight;
+  const proposal=await decode64(flight.data);
+  if(cloudCipher===flight.data)base=possibleBase=proposal;
+  else if(tag!==flight.tag)possibleBase=proposal;
+  // If cloud advanced, both outcomes are plausible. An automatic merge
+  // must agree under both baselines; ambiguous IDs require explicit choice.
+ }
  if(!active())return;
- let {diary,conflicts}=merge(base,local,cloud);
+ let {diary,conflicts}=merge(base,local,cloud,undefined,possibleBase);
  if(conflicts.length){
   const choice=resolve(conflicts);
   if(!choice)throw Error('Conflicting edits. Open Settings and tap Sync now.');
-  diary=merge(base,local,cloud,choice).diary;
+  diary=merge(base,local,cloud,choice,possibleBase).diary;
  }
  const changed=!same(diary,cloud)||response.status===204;
- if(!changed&&config.base&&same(diary,base))return {diary,config};
+ if(!changed&&!config.flight&&config.base&&same(diary,base))return {diary,config};
+ const {flight,...cleanConfig}=config;
+ if(!changed)return {diary,config:{...cleanConfig,base:cloudCipher}};
  const data=await seal(diary,key);
+ const encoded=encode(new Uint8Array(data));
  if(!active())return;
- if(changed){
-  const written=await fetch(url,{...options,method:'PUT',headers:{...headers,'If-Match':tag},body:data});
-  if(written.status===412)throw Error('Another device saved first. Retrying shortly.');
-  if(written.status===413)throw Error('Diary exceeds the cloud size limit.');
-  if(!written.ok)throw Error('Cloud save failed. Retrying shortly.');
+ // Before issuing a PUT, save the merged diary and the exact encrypted
+ // proposal locally. A later local edit or lost response can then recover
+ // without silently resurrecting deletions or losing unsent records.
+ if(prepare){
+  const staged={...cleanConfig,base:cloudCipher,pending:true,flight:{tag,data:encoded}};
+  if(!prepare({diary,config:staged})||!active())return;
  }
- return {diary,config:{...config,base:encode(new Uint8Array(data))}};
+ const written=await fetch(url,{...options,method:'PUT',headers:{...headers,'If-Match':tag},body:data});
+ if(written.status===412)throw Error('Another device saved first. Retrying shortly.');
+ if(written.status===413)throw Error('Diary exceeds the cloud size limit.');
+ if(!written.ok)throw Error('Cloud save failed. Retrying shortly.');
+ return {diary,config:{...cleanConfig,base:encoded}};
 }

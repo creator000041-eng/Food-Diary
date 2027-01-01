@@ -20,7 +20,13 @@ app itself. No default calorie targets, ads, analytics or paid AI.
   The app never generates nutrition records or automatically logs a match.
 - Log by weight or a measured USDA portion; edit, remove, mark favorites,
   add custom food by label, see daily history, copy the prior day's foods.
-- Backup and restore JSON. Do not clear browser/app data without a backup.
+- Backup and restore JSON. Restoring retains a previous diary copy on the
+  same device and leaves current records unchanged if storage fails. Use
+  Settings → Download previous diary if needed. Check when a JSON download
+  was last requested, and keep a downloaded backup outside app storage.
+  A malformed unreadable prior copy may be retained locally for repair,
+  but it is never included in a downloadable backup. Do not clear
+  browser/app data without checking that your external backup is safe.
   [Optional encrypted device sync](cloud/README.md) uses a personal Cloudflare Worker.
   Logs, custom foods and favorites stay local until explicitly connected.
   Food sources receive search queries and USDA receives its API key.
@@ -180,3 +186,8 @@ The Weight chart uses a shape-preserving curved line through actual logged measu
 Refreshing the app (including pull-to-refresh and service-worker updates) preserves the selected Diary, History, Weight or My foods tab. The preference is stored on this device only.
 
 Slice portions: choose Cal per → 1 slice or use the Unit picker. The app uses the food's own measured slices, including records whose documented pie/pizza/cake wedge is called a piece, and scales explicit multi-slice labels to one slice. For finished pie the standard slice is preferred over an entire pie; ingredient-only fillings and pie mixes rank lower unless requested. If no slice weight exists, enter measured grams per slice; no assumed generic slice weight is used. Custom foods can include a measured slice weight.
+
+### Reliability checks
+Formatted UPC/EAN input accepts spaces, hyphens and equivalent zero padding without changing the product's identity. Exact barcode lookup checks both USDA and Open Food Facts; automatic branded-name search uses Open Food Facts if USDA misses or is unavailable. Known brand searches avoid misleading lookalikes, and public product cache entries can resolve an already found barcode offline. A provider outage or missing database record is reported rather than inventing nutrition. The free USDA demo key is limited; an optional personal key improves availability, but neither catalog is complete.
+
+The regression suite exercises actual bundled UPC/EAN decoder frames, both database matchers with fixtures and failure mocks, the Worker request handler with in-memory SQL, encrypted interrupted-write recovery and backup restore failures. Real iPhone camera and a personal deployed Worker still require on-device verification.

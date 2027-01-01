@@ -49,6 +49,15 @@ both copies before resolving conflicts via Sync now. The choice applies to all
 conflicting records. Disconnect before restoring an older backup. Reconnecting
 merges it as a new device and can bring back previously deleted records.
 
+Update both devices before pairing or syncing. Before each cloud write, the
+app saves a local merged diary, the encrypted proposal, and the observed
+server baseline. If a connection drops after the server has saved, the
+next sync recognizes the exact proposal; if the server advanced meanwhile,
+uncertain conflicting changes wait for manual resolution rather than
+silently restoring deleted records. If local storage cannot save this
+recovery information, the cloud write is not attempted. These are client
+changes; no Worker redeployment is needed.
+
 The browser compresses and encrypts the diary with AES-GCM before transmission.
 The random pairing code stays in local browser storage, along with a compressed
 encrypted merge baseline. The server receives an access token and encrypted

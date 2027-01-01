@@ -255,10 +255,20 @@ export function weightGraph(weights,unit='lb'){
  return {series,lo,hi,points:series.map(w=>({x:end===start?0.5:(stamp(w)-start)/(end-start),y:(hi-w.value)/(hi-lo)}))};
 }
 export function validateState(s){
- if(!s||![1,2].includes(s.version)||!Array.isArray(s.entries)||!Array.isArray(s.favorites)||!Array.isArray(s.custom)||s.entries.length>50000||s.favorites.length>5000||s.custom.length>5000||!s.entries.every(validEntry)||!s.favorites.every(validFood)||!s.custom.every(validFood)||new Set(s.entries.map(e=>e.id)).size!==s.entries.length)throw Error('This is not a valid Food Diary backup. Update Food Diary if needed.');
+ if(!s||![1,2].includes(s.version)||!Array.isArray(s.entries)||!Array.isArray(s.favorites)||!Array.isArray(s.custom)||s.entries.length>50000||s.favorites.length>5000||s.custom.length>5000||!s.entries.every(validEntry)||!s.favorites.every(validFood)||!s.custom.every(validFood)||new Set(s.entries.map(e=>e.id)).size!==s.entries.length||new Set(s.favorites.map(f=>f.id)).size!==s.favorites.length||new Set(s.custom.map(f=>f.id)).size!==s.custom.length)throw Error('This is not a valid Food Diary backup. Update Food Diary if needed.');
  const weights=s.version===1&&s.weights===undefined?[]:s.weights;
  if(!Array.isArray(weights)||weights.length>50000||!weights.every(validWeight)||new Set(weights.map(w=>w.id)).size!==weights.length)throw Error('This backup contains invalid weight records.');
  return {version:2,entries:s.entries,favorites:s.favorites,custom:s.custom,weights:weights.map(w=>({id:w.id,date:w.date,kg:w.kg}))};
+}
+// Export only diary fields. A partially invalid stored record can still be
+// saved for repair, but never include sync credentials or unrelated settings.
+export function recoveryDiary(raw){
+ let data;
+ try{data=typeof raw==='string'?JSON.parse(raw):raw}catch{return null}
+ if(!data||typeof data!=='object'||Array.isArray(data))return null;
+ const out={};
+ for(const key of ['version','entries','favorites','custom','weights'])if(Object.hasOwn(data,key))out[key]=data[key];
+ return Object.keys(out).length?JSON.parse(JSON.stringify(out,(key,val)=>/^(?:sync|apiKey|pairingCode|code|base|flight|token|accessToken|serverToken)$/i.test(key)?undefined:val)):null;
 }
 export const blank=()=>({version:2,entries:[],favorites:[],custom:[],weights:[]});
 export function normalize(s){return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
@@ -267,18 +277,38 @@ const aliases=new Map([
  ['coke zero','coca cola zero sugar'],['coke zero sugar','coca cola zero sugar'],['coke','coca cola'],['diet coke','diet coca cola'],
  ['pb','peanut butter'],['pb and j','peanut butter and jelly'],['mac n cheese','macaroni and cheese'],['mac and cheese','macaroni and cheese'],
  ['icecream','ice cream'],['peanutbutter','peanut butter'],['choc milk','chocolate milk'],['oj','orange juice'],['bbq','barbecue'],
- ['redvines','red vines'],['cheezit','cheez it'],['cheezits','cheez it'],['drpepper','dr pepper'],['mountaindew','mountain dew']
+ ['redvines','red vines'],['oreos','oreo'],['cheezit','cheez it'],['cheezits','cheez it'],['drpepper','dr pepper'],['mountaindew','mountain dew']
 ]);
 // Keep qualifiers such as flavor and size when expanding a brand prefix.
 const prefixes=new Map([
- ['cokezero','coca cola zero sugar'],['coke zero','coca cola zero sugar'],
+ ['cokezero','coca cola zero sugar'],['coke zero','coca cola zero sugar'],['coca cola zero','coca cola zero sugar'],
  ['cocacola','coca cola'],['diet coke','diet coca cola'],['redvines','red vines'],
  ['drpepper','dr pepper'],['mtn dew','mountain dew'],['mountaindew','mountain dew'],
  ['cheezits','cheez it'],['cheezit','cheez it'],['kitkat','kit kat'],
- ['naturevalley','nature valley'],['trader joe s','trader joes'],['reese s','reeses'],
+ ['oreos','oreo'],['naturevalley','nature valley'],['trader joe s','trader joes'],['reese s','reeses'],
  ['kellogg s','kelloggs'],['hershey s','hersheys'],['coke','coca cola']
 ]);
+// Barcodes may be pasted exactly as printed beneath the bars (spaces or
+// hyphens). Normalize only an entirely numeric barcode, never food names.
+export function normalizeBarcode(value){
+ const raw=String(value??'').trim();
+ if(!/^[\d\s-]+$/.test(raw))return '';
+ const code=raw.replace(/[\s-]/g,'');
+ return /^\d{8,14}$/.test(code)?code:'';
+}
+export function barcodeLookupTerms(value,source){
+ const code=normalizeBarcode(value);
+ if(!code||!/[1-9]/.test(code))return [];
+ // UPC-A, EAN-13 and zero-padded GTIN-14 refer to the same trade item.
+ // Keep a nonzero GTIN-14 packaging digit intact. Do not guess UPC-E from
+ // a manually entered 8-digit string (EAN-8 is ambiguous).
+ const upc=code.length>=12?code.replace(/^0(?=\d{13}$)/,'').replace(/^0(?=\d{12}$)/,''):code;
+ const alternate=upc.length===12?'0'+upc:upc.length===13&&upc[0]==='0'?upc.slice(1):null;
+ const preferred=source==='fdc'?upc:code;
+ return [...new Set([preferred,code,upc,alternate].filter(Boolean))].slice(0,2);
+}
 export function canonicalQuery(q){
+ const barcode=normalizeBarcode(q);if(barcode)return barcode;
  const n=normalize(q);
  if(aliases.has(n))return aliases.get(n);
  for(const [short,full] of prefixes){
@@ -313,7 +343,9 @@ function exactPrepared(info,q){
  if(head===phrase)score+=48;else if(head.startsWith(phrase+' '))score+=12;else if(head===terms.at(-1))score+=24;
  if(nw.startsWith(phrase+' '))score+=15;
  if(nw.includes(phrase))score+=6;
- for(const w of ['flour','chip','candy','tube','powder','dried','dehydrated','babyfood','infant','dessert','extract','imitation','oil','starch','crumb','syrup','cracker','cookie'])if(words.includes(w)&&!terms.includes(w))score-=72;
+ for(const w of ['flour','chip','candy','tube','powder','dried','dehydrated','babyfood','infant','dessert','extract','imitation','oil','starch','crumb','syrup','cracker','cookie','mix'])if(words.includes(w)&&!terms.includes(w))score-=72;
+ if(terms.includes('egg')&&terms.includes('white')&&!terms.some(t=>['omelet','omelette','scrambled','fried','cheese','meat','vegetable'].includes(t))&&words.some(w=>['omelet','omelette','cheese','meat','vegetable','sandwich'].includes(w)))score-=60;
+ if(terms.includes('muffin')&&!terms.includes('toaster')&&words.includes('toaster'))score-=35;
  if(terms.includes('pie')&&!terms.some(t=>['filling','crust','shell','mix','spice'].includes(t))&&/\bpie (?:filling|fillings|crust|shell|mix|spice)\b/.test(info.n))score-=100;
  if(words.includes('plain')&&!terms.includes('plain'))score+=8;
  if(words.includes('raw')&&!terms.includes('raw'))score+=3;
@@ -347,7 +379,7 @@ function typoMatcher(query){
  };
 }
 const foodName=r=>Array.isArray(r)?r[1]:r.name;
-const barcodeKey=s=>String(s||'').replace(/^0+/,'');
+const barcodeKey=s=>normalizeBarcode(s).replace(/^0+/,'');
 export const foodKey=f=>barcodeKey(f.barcode)?'upc:'+barcodeKey(f.barcode):
  JSON.stringify([normalize(f.name),f.brand,f.basis,f.n,f.portions]);
 export function foodHistory(entries){
@@ -366,14 +398,17 @@ export function searchLocal(rows,extras,q,limit=60,counts=new Map()){
  if(/^\d{8,14}$/.test(query))return matchBranded(extras,query).slice(0,limit);
  const uniqueExtras=[...new Map(extras.slice().reverse().map(f=>[f.id,f])).values()].reverse();
  const records=[...uniqueExtras.map(f=>[f,prepareName(f.name+(f.brand&&!normalize(f.name).includes(normalize(String(f.brand)))?' '+f.brand:'')),5+Math.min(12,3*Math.log2(1+(counts.get(f.id)||0)))]),...indexed(rows)];
- function getExact(q){const prepared=prepareQuery(q),found=[];for(const [r,info,bonus] of records){const score=exactPrepared(info,prepared);if(score>=0)found.push([score+bonus,r])}return found}
+ function getExact(q){const prepared=prepareQuery(q),found=[],brand=knownBrandFor(q);for(const [r,info,bonus] of records){
+  const score=exactPrepared(info,prepared);
+  if(score>=0&&(!brand||productBrand(Array.isArray(r)?{name:r[1]}:r,brand,q)))found.push([score+bonus,r])
+ }return found}
  let exact=getExact(query);
- if(!exact.some(([score])=>score>=45)){const suggestion=brandSuggestion(query);if(suggestion!==query){const corrected=getExact(suggestion);if(corrected.length){query=suggestion;exact=corrected}}}
- const near=[],fuzzy=typoMatcher(query);
+ if(!exact.some(([score])=>score>=45)){const suggestion=brandSuggestion(query);if(suggestion!==query){const corrected=getExact(suggestion);if(corrected.length||knownBrandFor(suggestion)){query=suggestion;exact=corrected}}}
+ const near=[],fuzzy=typoMatcher(query),brand=knownBrandFor(query);
  // Exact terms remain first; only broaden a short/weak result list.
  if(exact.length<Math.min(15,limit)||!exact.some(([score])=>score>=45)){
   const ids=new Set(exact.map(x=>x[1]));
-  if(query.length>=4)for(const [r,info,bonus] of records){if(ids.has(r))continue;const m=fuzzy(info);if(m)near.push([m.score+bonus,r])}
+  if(query.length>=4)for(const [r,info,bonus] of records){if(ids.has(r))continue;const m=fuzzy(info);if(m&&(!brand||productBrand(Array.isArray(r)?{name:r[1]}:r,brand,query)))near.push([m.score+bonus,r])}
  }
  const order=(a,b)=>b[0]-a[0]||foodName(a[1]).localeCompare(foodName(b[1]));
  exact.sort(order);near.sort(order);const seen=new Set(),out=[];
@@ -383,6 +418,22 @@ export function searchLocal(rows,extras,q,limit=60,counts=new Map()){
 // A small spelling vocabulary of common brand search terms, not nutrition
 // records. The actual branded products and nutrients always come from USDA/OFF.
 const brandTerms=['red vines','cheerios','doritos','cheetos','cheez it','coca cola','pepsi','gatorade','snickers','kit kat','twix','oreo','reeses','skittles','hersheys','lays','pringles','takis','nutella','kraft','heinz','kelloggs','nature valley','clif bar','quest bar','chobani','fage','fairlife','yoplait','silk','oikos','quaker','jimmy dean','trader joes','dr pepper','mountain dew','goldfish','ritz'];
+const knownBrandFor=q=>brandTerms.find(b=>q===b||q.startsWith(b+' '));
+function productBrand(f,brand,query){
+ const name=normalize(f.name),canonical=canonicalQuery(f.name),declared=canonicalQuery(String(f.brand||''));
+ const tokenPhrase=(text,phrase)=>(' '+text+' ').includes(' '+phrase+' ');
+ // A manufacturer's name isn't the product: e.g. Coca-Cola Company also
+ // makes NOS. An explicit product brand or product name is required.
+ if(declared===brand)return true;
+ const at=(' '+name+' ').indexOf(' '+brand+' ');
+ if(at>=0&&/\b(?:with|containing|topped with|flavored with)\b/.test(name.slice(0,at)))return false;
+ if(/\b(?:crumb topping|cookie crumb|dry mix)\b/.test(name)&&!/(?:crumb|topping|mix)/.test(query))return false;
+ if(tokenPhrase(name,query)||tokenPhrase(canonical,query))return true;
+ if(at<0&&!tokenPhrase(canonical,brand))return query===brand&&name.replace(/ /g,'')===brand.replace(/ /g,'');
+ if(at>=0&&/^(?:company|corporation|inc|co)\b/.test(name.slice(at+brand.length).trim()))return false;
+ const words=name.split(' ').map(stem);
+ return query.split(' ').map(stem).every(t=>words.some(w=>w===t||w.startsWith(t)));
+}
 function brandSuggestion(n){
  if(!n||/\d/.test(n))return n;const words=n.split(' ');let best=null;
  for(const brand of brandTerms){const terms=brand.split(' ');if(words.length<terms.length){if(words.length===1&&n.length>=6&&editDistance(n,brand.replace(/ /g,''),1)<=1&&(!best||best.d>1))best={d:1,q:brand};continue;}
@@ -401,7 +452,7 @@ function brandSuggestion(n){
  return best?.q||n;
 }
 export function suggestSearch(q,local=[]){
- if(/^\d{8,14}$/.test(q))return q;
+ const barcode=normalizeBarcode(q);if(barcode)return barcode;
  const n=normalize(q),canonical=canonicalQuery(q);
  if(canonical!==n)return canonical;
  // Never autocorrect a correctly spelled known brand to an unrelated food.
@@ -414,7 +465,7 @@ export function suggestSearch(q,local=[]){
  const rank=[...votes].sort((a,b)=>b[1]-a[1]);return rank.length&&rank[0][1]>=2&&rank[0][1]>(rank[1]?.[1]||0)?rank[0][0]:n;
 }
 export function fromFdc(r){const ns=new Map();const ordered=(r.foodNutrients??[]).slice().sort((a,b)=>Number(/per 100/i.test(b.derivationDescription||''))-Number(/per 100/i.test(a.derivationDescription||'')));for(const n of ordered)if(Number.isFinite(n.value)&&!ns.has(n.nutrientId))ns.set(n.nutrientId,n.value);const energy=ns.get(1008)??ns.get(2048)??ns.get(2047);if(!finite(energy)||!r.description)return null;const p=r.servingSizeUnit?.toLowerCase()==='g'&&finite(r.servingSize)&&r.servingSize>0?[[r.householdServingFullText?'1 serving ('+clean(r.householdServingFullText).slice(0,130)+')':'1 serving',r.servingSize]]:[];const f={id:'usda:'+r.fdcId,name:r.description,brand:clean(r.brandName||r.brandOwner),source:clean(r.brandOwner||r.brandName)?'USDA · '+clean(r.brandOwner||r.brandName).slice(0,85):'USDA · Branded',barcode:typeof r.gtinUpc==='string'?clean(r.gtinUpc).slice(0,32):undefined,basis:'100g',n:[energy,ns.get(1003)??null,ns.get(1005)??null,ns.get(1004)??null],portions:p,url:'https://fdc.nal.usda.gov/food-details/'+r.fdcId+'/nutrients'};return validFood(f)?f:null}
-export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;let kcal=num(ns['energy-kcal_100g']);if(kcal===null&&num(ns.energy_100g)!==null)kcal=num(ns.energy_100g)/4.184;if(kcal===null||kcal>900||!r.product_name||!r.code)return null;const weight=num(r.serving_quantity),p=weight&&r.serving_quantity_unit?.toLowerCase()==='g'?[[r.serving_size?'1 serving ('+clean(r.serving_size).slice(0,130)+')':'1 serving',weight]]:[];const f={id:'off:'+r.code,name:clean(r.product_name)+(r.brands?' · '+clean(r.brands).slice(0,120):''),source:'Open Food Facts',barcode:String(r.code).slice(0,32),basis:'100g',n:[kcal,num(ns.proteins_100g),num(ns.carbohydrates_100g),num(ns.fat_100g)],portions:p,url:'https://world.openfoodfacts.org/product/'+encodeURIComponent(r.code)};return validFood(f)?f:null}
+export function fromOFF(r){const ns=r.nutriments??{},num=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;let kcal=num(ns['energy-kcal_100g']);if(kcal===null&&num(ns.energy_100g)!==null)kcal=num(ns.energy_100g)/4.184;if(kcal===null||kcal>900||!r.product_name||!r.code)return null;const weight=num(r.serving_quantity),p=weight&&r.serving_quantity_unit?.toLowerCase()==='g'?[[r.serving_size?'1 serving ('+clean(r.serving_size).slice(0,130)+')':'1 serving',weight]]:[];const f={id:'off:'+r.code,name:clean(r.product_name)+(r.brands?' · '+clean(r.brands).slice(0,120):''),brand:clean(r.brands),source:'Open Food Facts',barcode:String(r.code).slice(0,32),basis:'100g',n:[kcal,num(ns.proteins_100g),num(ns.carbohydrates_100g),num(ns.fat_100g)],portions:p,url:'https://world.openfoodfacts.org/product/'+encodeURIComponent(r.code)};return validFood(f)?f:null}
 
 // Match the name or brand, not unrelated single-term hits from a remote API.
 // Prefer USDA entries when both catalogs identify the same UPC; never merge nutrients.
@@ -424,16 +475,22 @@ export function matchBranded(foods,q){
 
  const barcode=/^\d{8,14}$/.test(query),seen=new Set(),fuzzy=typoMatcher(query);
  const fields=f=>[f.name,f.brand||'',f.source].map(normalize);
- const phrase=f=>fields(f).some(n=>(' '+n.split(' ').map(stem).join(' ')+' ').includes(' '+terms.join(' ')+' ')||n.replace(/ /g,'').includes(query.replace(/ /g,'')));
+ const phrase=f=>fields(f).some(n=>(' '+n.split(' ').map(stem).join(' ')+' ').includes(' '+terms.join(' ')+' ')||terms.length>1&&query.replace(/ /g,'').length>=6&&n.replace(/ /g,'')===query.replace(/ /g,''));
  const candidates=foods.filter(validFood).filter(f=>f.basis!=='100g'||f.n[0]<=900);
+ const knownBrand=knownBrandFor(query);
+ const matchesBrand=f=>!knownBrand||productBrand(f,knownBrand,query);
  const hits=candidates.filter(f=>{
-  if(barcode)return barcodeKey(f.barcode)===barcodeKey(query);
-  const words=fields(f).join(' ').split(' ').map(stem);
+  if(barcode){const key=barcodeKey(query);return !!key&&barcodeKey(f.barcode)===key;}
+  const names=fields(f);
+  if(!matchesBrand(f))return false;
+  const words=[...names,...names.map(canonicalQuery)].join(' ').split(' ').map(stem);
   return terms.every(t=>words.some(w=>w===t||w.startsWith(t)))||phrase(f);
  });
- const exact=(!barcode&&terms.length>1)?hits.filter(phrase):[];
- const near=!barcode&&!hits.length?candidates.map(f=>[f,Math.max(-1,...fields(f).map(n=>fuzzy(n)?.score??-1))]).filter(x=>x[1]>=0).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[];
- const unique=(exact.length?exact:hits.length?hits:near).filter(f=>{const key=f.barcode?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
+ const near=!barcode&&!hits.length?candidates.filter(matchesBrand).map(f=>[f,Math.max(-1,...fields(f).map(n=>fuzzy(n)?.score??-1))]).filter(x=>x[1]>=0).sort((a,b)=>b[1]-a[1]).map(x=>x[0]):[];
+ // Keep products whose brand and description are separate fields even if
+ // another record has the full query in one phrase. Deduplicate before
+ // ranking so the caller's preferred source remains authoritative.
+ const unique=(hits.length?hits:near).filter(f=>{const key=barcodeKey(f.barcode)?'upc:'+barcodeKey(f.barcode):f.id;if(seen.has(key))return false;seen.add(key);return true});
  // Deduplicate in source order before ranking so USDA wins matching UPCs.
  if(barcode||!hits.length)return unique;
  const rank=f=>{
@@ -441,9 +498,34 @@ export function matchBranded(foods,q){
   if(name===query)return 4;
   if(name.startsWith(query+' '))return 3;
   if((' '+name+' ').includes(' '+query+' '))return 2;
-  return normalize(f.brand||'')===query?1:0;
+  return phrase(f)?1:0;
  };
  return unique.sort((a,b)=>rank(b)-rank(a));
+}
+
+// Each attempt is exact-matched against the full query by the caller.
+export async function lookupCatalog(source,q,raw,explicit,lookup,current=()=>true){
+ const barcode=normalizeBarcode(q);
+ if(barcode){
+  let error=null;
+  for(const term of barcodeLookupTerms(barcode,source)){
+   if(!current())return [];
+   try{const found=await lookup(source,term,q);if(found.length)return found;error=null}
+   catch(e){error=e;break} // transport/rate failures are not a missing product
+  }
+  if(error)throw error;
+  return [];
+ }
+ let found=await lookup(source,q,q);if(found.length||!explicit||!current())return found;
+ if(!/\d/.test(q)){
+  const original=canonicalQuery(raw);
+  // A spelling suggestion is not authoritative for unfamiliar brands.
+  // Try the original query as a bounded fallback before broadening.
+  if(original&&original!==q) return lookup(source,original,original);
+  const parts=q.split(' ').filter(w=>w.length>=4).sort((a,b)=>b.length-a.length);
+  if(source==='fdc'&&parts.length>1)return lookup(source,parts[0],q);
+ }
+ return found;
 }
 
 export function needsBrandedLookup(local,q){

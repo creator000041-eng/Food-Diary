@@ -250,3 +250,10 @@ await import('./test-swipe.mjs');
 await import('./test-reload.mjs');
 
 await import('./test-pull.mjs');
+
+await import('./test-backup.mjs');
+
+await import('./test-worker.mjs');
+await import('./test-scanner.mjs');
+
+await import('./test-search.mjs');

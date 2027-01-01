@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=40';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=40';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=41';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=41';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -7,7 +7,7 @@ let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(K
 let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-const KEY_TAB='food-diary:active-tab';
+const KEY_TAB='food-diary:active-tab',KEY_RECOVERY='food-diary:before-restore',KEY_RAW_RECOVERY='food-diary:before-restore-unreadable',KEY_LAST_EXPORT='food-diary:last-export';
 function savedTab(){let current,last;try{current=sessionStorage.getItem(KEY_TAB)}catch{}try{last=localStorage.getItem(KEY_TAB)}catch{}return restoreTab(current,last)}
 let rememberedTab=null;
 function rememberTab(value){if(rememberedTab===value)return;rememberedTab=value;try{sessionStorage.setItem(KEY_TAB,value)}catch{}try{localStorage.setItem(KEY_TAB,value)}catch{}}
@@ -37,7 +37,8 @@ function status(message){
  if(label)label.textContent=message;
 }
 function persist(diary,config){
- const raw=JSON.stringify(config?{...diary,sync:config}:diary);
+ const checked=validateState(diary);
+ const raw=JSON.stringify(config?{...checked,sync:config}:checked);
  if(localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
  try{localStorage.setItem(KEY,raw)}catch(err){
   if(err.name!=='QuotaExceededError')throw err;
@@ -52,11 +53,11 @@ function scheduleSync(){
 async function syncDiary(manual=false){
  if(!link||!saveOK||controller||(!manual&&(document.hidden||modalOpen()||document.querySelector('.diary-card.dragging'))))return;
  if(!navigator.onLine){status('Offline · saved locally');return}
- const config=link,snapshot=stored;
- if(localStorage.getItem(KEY)!==stored){status('Diary changed in another tab. Reload first.');return}
+ let config=link,snapshot=stored;
+ try{if(localStorage.getItem(KEY)!==stored){status('Diary changed in another tab. Reload first.');return}
  if(!snapshot||JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(snapshot)))){
   status('Save or export local changes before syncing.');return;
- }
+ }}catch{status('Could not verify local storage. Export a backup before syncing.');return}
  const active=()=>config===link&&snapshot===stored&&localStorage.getItem(KEY)===snapshot&&
   (manual?!!$('#sync-status'):!modalOpen())&&!controller.signal.aborted;
  controller=new AbortController();
@@ -68,8 +69,17 @@ async function syncDiary(manual=false){
    const names=conflicts.slice(0,3).join(', ');
    const pick=prompt('Conflicting edits ('+conflicts.length+'): '+names+'. Type local or cloud to choose which version to keep for all conflicts. Cancel to leave both copies untouched.');
    return ['local','cloud'].includes(pick)?pick:null;
+  },staged=>{
+   if(!active())return false;
+   const changed=JSON.stringify(state)!==JSON.stringify(staged.diary);
+   // Commit a recoverable local snapshot before the server can accept PUT.
+   persist(staged.diary,staged.config);
+   state=staged.diary;link=config=staged.config;snapshot=stored;
+   syncIndicator('pending');
+   if(changed){matchCache=null;render()}
+   return true;
   });
-  if(!result||!active()){status('Waiting to sync');return}
+  if(!result||!active()){if(link)status('Waiting to sync');return}
   const changed=JSON.stringify(state)!==JSON.stringify(result.diary);
   if(changed||config!==result.config||config.pending){
    if(config.pending)result.config={...result.config,pending:false};
@@ -82,6 +92,7 @@ async function syncDiary(manual=false){
   if(config===link)status(err.name==='Error'?err.message:'Sync paused. Check connection and device storage.');
  }finally{
   clearTimeout(timer);controller=null;
+  if(link&&link!==config&&link.pending)scheduleSync();
  }
 }
 function syncSettings(){
@@ -169,7 +180,8 @@ function removeCard(entry){
   undo.disabled=true;
   state.entries.splice(index,0,entry);
   const saved=save();
-  render();toast(saved?'Entry restored':'Restored in memory only');
+  if(!saved)state.entries=state.entries.filter(x=>x.id!==entry.id);
+  render();toast(saved?'Entry restored':'Could not restore entry');
  },'undo');
  // A browser may suppress the synthetic click immediately after a swipe.
  undo.ontouchend=ev=>{
@@ -634,7 +646,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=40');
+  const {decode}=await import('./decoder.mjs?v=41');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -663,7 +675,8 @@ function localMatches(){
  const results=searchLocal(rows,[...state.custom,...state.favorites,...historyIndex.foods.filter(f=>!historyIndex.customIds.has(f.id))],searchText,55,historyIndex.counts);matchCache={q:searchText,rows,results};return results;
 }
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
-function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
+const lookupControllers=new Set();
+function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false;for(const c of lookupControllers)c.abort();lookupControllers.clear()}
 function refreshHistoryIndex(){
  historyIndex={...foodHistory(state.entries),last:lastPortions(),customIds:new Set(state.custom.map(f=>f.id))};
  matchCache=null;
@@ -701,7 +714,7 @@ function renderSearch(restoring=false){
   typingTimer=setTimeout(()=>{
    updateSearch();
    const q=resolvedSearch();
-   if(rows.length&&q.length>=3&&!(/^\d{8,14}$/.test(q)&&localMatches().length)&&!cachedProducts(q).length&&needsBrandedLookup(localMatches(),q)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),620);
+   if(q.length>=3&&(rows.length||normalizeBarcode(q))&&!(normalizeBarcode(q)&&localMatches().length)&&!cachedProducts(q).length&&needsBrandedLookup(localMatches(),q)&&navigator.onLine)searchTimer=setTimeout(()=>searchOnline(false),620);
   },100);
  };
  $('#search-display-unit').onchange=e=>{setDisplayUnit(e.target.value);updateSearch()};
@@ -738,11 +751,14 @@ function updateSearch(){
  const q=searchText.trim();
  btn.disabled=q.length<2||onlineBusy;btn.textContent=onlineBusy?'…':'Search';
  const corrected=q?resolvedSearch():'';
- const correction=corrected&&corrected!==q.toLowerCase().trim()?'Results for “'+corrected+'”. ':'';
+ const correction=corrected&&corrected!==q.toLowerCase().trim()?'Search terms: “'+corrected+'”. ':'';
  const message=(correction+searchStatus).trim();
- const remote=q&&!onlineResults.length?cachedProducts(corrected):onlineResults;
+ const original=canonicalQuery(q),remote=[],seenRemote=new Set();
+ if(q)for(const f of [...matchBranded(onlineResults,corrected),...matchBranded(onlineResults,original),...cachedProducts(corrected),...cachedProducts(original)]){
+  const key=foodKey(f);if(seenRemote.has(key))continue;seenRemote.add(key);remote.push(f);
+ }
  const last=historyIndex.last;
- $('#new-custom').textContent=/^\d{8,14}$/.test(q)&&!localMatches().length&&!remote.length?'+ Add this barcode':'+ Create custom food';
+ $('#new-custom').textContent=normalizeBarcode(q)&&!localMatches().length&&!remote.length?'+ Add this barcode':'+ Create custom food';
  const savedIds=new Set(q?[]:state.favorites.map(f=>f.id));
  const list=q?localMatches():[...new Map([...recent(),...state.favorites.slice(0,12),...state.custom.slice(0,12)].map(f=>[f.id,f])).values()];
  const seen=new Set(list.flatMap(f=>[f.id,foodKey(f)])),products=remote.filter(f=>{
@@ -750,7 +766,9 @@ function updateSearch(){
   if(seen.has(f.id)||seen.has(key))return false;
   seen.add(key);seen.add(f.id);return true;
  });
- const scroll=$('#search-scroll'),changedQuery=paintedQuery!==q,signature=JSON.stringify([q,corrected,displayUnit,list.map(f=>f.id),products.map(f=>f.id),(!list.length&&!products.length)?[onlineBusy,searchStatus]:'']);
+ // A refreshed label can change without changing its product ID.
+ const signatureFood=f=>[f.id,f.name,f.brand,f.barcode,f.source,f.basis,f.n,f.portions];
+ const scroll=$('#search-scroll'),changedQuery=paintedQuery!==q,signature=JSON.stringify([q,corrected,displayUnit,list.map(signatureFood),products.map(signatureFood),(!list.length&&!products.length)?[onlineBusy,searchStatus]:'']);
  result.inert=false;delete result.dataset.pending;result.removeAttribute('aria-busy');
  let anchor=null,offset=0;const oldTop=scroll.scrollTop;
  if(!changedQuery&&oldTop>0){const top=scroll.getBoundingClientRect().top;anchor=[...result.querySelectorAll('[data-food-id]')].find(b=>b.getBoundingClientRect().bottom>top);if(anchor)offset=anchor.getBoundingClientRect().top-top}
@@ -770,7 +788,8 @@ function updateSearch(){
   const d=foodDisplay(f);
   const measure=['cup','slice'].includes(displayUnit)?d.detail:q&&displayUnit==='serving'&&!d.fallback&&d.detail
    ?d.detail.split(' · ')[0].replace(/^1 serving(?: [(](.*)[)])?$/i,'$1'):'';
-  const detail=[measure,f.source==='Open Food Facts'?f.source:''].filter(Boolean).join(' · ');
+  const brandLabel=f.brand&&!f.name.toLowerCase().includes(f.brand.toLowerCase())?f.brand:'';
+  const detail=[measure,brandLabel,normalizeBarcode(q)&&f.barcode?'UPC '+f.barcode:'',f.source==='Open Food Facts'?f.source:''].filter(Boolean).join(' · ');
   const row=itemRow(f,detail,d.fallback?d.value:d.calories,()=>{
    rememberSearchView();resetSearchRequest();openFood(f,null,last.get(f.id));
   });
@@ -790,7 +809,7 @@ function updateSearch(){
   fragment.append(toggle);
  }
  if(q&&!ordered.length&&!onlineBusy&&!searchStatus){
-  const p=document.createElement('p');p.className='empty';p.textContent='No matches';fragment.append(p);
+  const p=document.createElement('p');p.className='empty';p.textContent='No local match. Search both food databases or create a custom food.';fragment.append(p);
  }
  result.replaceChildren(fragment);paintedQuery=q;paintedSignature=signature;
  restoreScroll();
@@ -803,57 +822,78 @@ try{
  productsCache=saved.filter(x=>x.until>Date.now()&&typeof x.q==='string'&&Array.isArray(x.items)&&x.items.every(validFood)).slice(0,24);
 }catch{}
 function cachedProducts(q){
- const matches=productsCache.filter(x=>x.until>Date.now()&&x.q===q);
+ const matches=productsCache.filter(x=>x.until>Date.now()&&(x.q===q||normalizeBarcode(q)));
  return matchBranded(matches.flatMap(x=>x.items).sort((a,b)=>Number(b.id.startsWith('usda:'))-Number(a.id.startsWith('usda:'))),q);
 }
 function rememberProducts(source,q,items){
  if(!items.length)return;
- productsCache=[{source,q,items:items.slice(0,8),until:Date.now()+ttl},
+ productsCache=[{source,q,items:items.slice(0,16),until:Date.now()+ttl},
   ...productsCache.filter(x=>x.until>Date.now()&&(x.q!==q||x.source!==source))].slice(0,24);
  try{localStorage.setItem(productKey,JSON.stringify(productsCache))}catch{}
 }
 function apiKey(){try{return localStorage.getItem(KEY_API)||'DEMO_KEY'}catch{return 'DEMO_KEY'}}
 async function lookup(source,q,matchQuery=q){
- const cacheKey=source+':'+q.toLowerCase();
- if(searchCache.has(cacheKey))return matchBranded(searchCache.get(cacheKey),matchQuery);
+ const cacheKey=source+':'+q.toLowerCase(),cached=searchCache.get(cacheKey);
+ if(cached?.until>Date.now())return matchBranded(cached.items,matchQuery);
+ searchCache.delete(cacheKey);
  const now=Date.now();requestTimes[source]=requestTimes[source].filter(t=>now-t<60000);
  if(requestTimes[source].length>=6)throw Error('Search limit reached; try in a minute.');
  requestTimes[source].push(now);
  const fields='code,product_name,brands,nutriments,serving_size,serving_quantity,serving_quantity_unit';
- const url=source==='fdc'?'https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:apiKey(),query:q,dataType:'Branded',pageSize:'50'}):/^\d{8,14}$/.test(q)?'https://world.openfoodfacts.org/api/v2/product/'+q+'.json?fields='+fields:'https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'40',fields});
+ const code=normalizeBarcode(q);
+ const url=source==='fdc'?'https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:apiKey(),query:q,dataType:'Branded',pageSize:'50'}):code?'https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields='+fields:'https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'40',fields});
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ lookupControllers.add(controller);
  try{
   const r=await fetch(url,{signal:controller.signal,cache:'no-store',headers:source==='off'?{'X-User-Agent':'FoodDiaryPersonal/0.2'}:{}});
-  if(!r.ok)throw Error(r.status===429?'Rate limit reached.':'Service unavailable ('+r.status+').');
-  const d=await r.json(),list=(source==='fdc'?(d.foods||[]).map(fromFdc):(d.products||[d.product].filter(Boolean)).map(fromOFF)).filter(Boolean);
-  if(searchCache.size>=100)searchCache.delete(searchCache.keys().next().value);searchCache.set(cacheKey,list);return matchBranded(list,matchQuery);
- }finally{clearTimeout(timeout)}
+  let raw=[];
+  if(source==='off'&&code&&r.status===404){/* Exact barcode not found; a padded variant may work. */}
+  else{
+   if(!r.ok)throw Error(r.status===429?'Rate limit reached.':'Service unavailable ('+r.status+').');
+   const d=await r.json();
+   raw=source==='fdc'?(d.foods||[]):(d.products||[d.product].filter(Boolean));
+   if(!Array.isArray(raw))throw Error('Unexpected response from food database.');
+  }
+  const convert=source==='fdc'?fromFdc:fromOFF;
+  const list=raw.flatMap(r=>{try{const food=convert(r);return food?[food]:[]}catch{return []}});
+  if(searchCache.size>=100)searchCache.delete(searchCache.keys().next().value);
+  const matched=matchBranded(list,matchQuery);
+  searchCache.set(cacheKey,{items:list,until:Date.now()+(matched.length?300000:15000)});
+  return matched;
+ }finally{clearTimeout(timeout);lookupControllers.delete(controller)}
 }
 async function searchOnline(all=true){
  clearTimeout(searchTimer);
  const q=resolvedSearch();if(q.length<2||onlineBusy)return;
- if(!navigator.onLine){searchStatus='Offline';updateSearch();return}
- onlineBusy=true;searchStatus='';const epoch=++searchEpoch;updateSearch();
- const sources=all?['fdc','off']:['fdc'],results=new Map(),failed=[];
- await Promise.all(sources.map(async source=>{
+ if(normalizeBarcode(q)&&!/[1-9]/.test(q)){searchStatus='Enter a barcode with at least one nonzero digit.';updateSearch();return}
+ if(!navigator.onLine){searchStatus='Offline · saved results only.';updateSearch();return}
+ onlineBusy=true;searchStatus='';const epoch=++searchEpoch,rawQuery=searchText;
+ updateSearch();
+ const current=()=>epoch===searchEpoch;
+ const results=new Map(),failed=[];
+ function paint(){
+  if(!current())return;
+  onlineResults=[...(results.get('fdc')||[]),...(results.get('off')||[])];
+  updateSearch();
+ }
+ async function run(source){
   try{
-   const term=source==='fdc'?q.replace(/^0(?=\d{12}$)/,''):q;
-   let found=await lookup(source,term,q);
-   if(all&&source==='fdc'&&!found.length&&epoch===searchEpoch&&!/\d/.test(q)){
-    // One bounded broader lookup on explicit submit for an unfamiliar
-    // misspelled brand. Re-rank against the full query, never against only
-    // the broadened term.
-    const parts=q.split(' ').filter(w=>w.length>=4).sort((a,b)=>b.length-a.length);
-    if(parts.length>1)found=await lookup(source,parts[0],q);
-   }
-   rememberProducts(source,q,found);results.set(source,found)
-  }catch(e){failed.push(source)}
-  if(epoch!==searchEpoch)return;
-  onlineResults=matchBranded([...(results.get('fdc')||[]),...(results.get('off')||[])],q);updateSearch();
- }));
- if(epoch!==searchEpoch)return;
+   const found=await lookupCatalog(source,q,rawQuery,all,lookup,current);
+   if(!current())return;
+   rememberProducts(source,q,found);
+   const original=canonicalQuery(rawQuery);
+   if(original!==q)rememberProducts(source,original,matchBranded(found,original));
+   results.set(source,found);
+  }catch(e){if(current())failed.push(source)}
+  paint();
+ }
+ // Both providers are useful for exact barcodes; for automatic text
+ // search, call OFF only when USDA returns no match or fails.
+ if(all||normalizeBarcode(q))await Promise.all(['fdc','off'].map(run));
+ else{await run('fdc');if(current()&&!results.get('fdc')?.length)await run('off')}
+ if(!current())return;
  onlineBusy=false;
- searchStatus=failed.length&&!onlineResults.length?'Online search limited.':'';
+ searchStatus=failed.length?(onlineResults.length?'Some food databases unavailable.':'Online search incomplete. Try Search again or add a custom food.'):!onlineResults.length&&!localMatches().length&&!cachedProducts(q).length?'No matching product found in the available databases. You can try another name or add it manually.':'';
  updateSearch();
 }
 function openFood(f,e=null,last=null){
@@ -956,7 +996,7 @@ function openFood(f,e=null,last=null){
  }
 }
 function openCustom(query='',original=null){
- const code=original?.barcode||(/^\d{8,14}$/.test(query)?query:'');
+ const code=original?.barcode||normalizeBarcode(query);
  modal(original?'Edit custom food':'Create custom food');body.innerHTML='<p class="result-note">Copy the nutrition from the package label. Leave unknown macros blank. Choose whether the label is per serving or per 100 grams.</p><form id="custom-form"><label class="form-field"><span>Food name</span><input id="custom-name" required maxlength="150" placeholder="Your food or recipe"></label><label class="form-field"><span>Nutrition basis</span><select id="basis"><option value="serving">Per serving</option><option value="100g">Per 100 g</option></select></label><label class="form-field"><span>Serving weight (g, optional)</span><input id="serving-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="From the package label"></label><label class="form-field"><span>Weight of 1 cup (g, optional)</span><input id="cup-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per cup"></label><label class="form-field"><span>Weight of 1 slice (g, optional)</span><input id="slice-grams" type="number" min="0.001" max="100000" step="any" inputmode="decimal" placeholder="Measured grams per slice"></label><div class="two"><label class="form-field"><span>Calories (Cal)</span><input id="n0" required type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Protein (g)</span><input id="n1" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Carbs (g)</span><input id="n2" type="number" min="0" max="100000" step="any" inputmode="decimal"></label><label class="form-field"><span>Fat (g)</span><input id="n3" type="number" min="0" max="100000" step="any" inputmode="decimal"></label></div><button class="primary wide" type="submit">Save custom food</button></form>';
  if(code||original){
   const label=document.createElement('label');
@@ -984,6 +1024,7 @@ function openCustom(query='',original=null){
  }
  $('#custom-form').onsubmit=e=>{e.preventDefault();let food={id:original?.id??('custom:'+unique()),name:clean($('#custom-name').value),source:'Custom food',basis:$('#basis').value,n:LABELS.map((_,i)=>$('#n'+i).value===''?null:Number($('#n'+i).value)),portions:[]};if(!validFood(food)){toast('Check name and nutrition values.');return}if($('#serving-grams').value!==''){try{food=withServingWeight(food,Number($('#serving-grams').value))}catch(err){toast(err.message);return}}if($('#cup-grams').value)food.portions.push(['1 cup',Number($('#cup-grams').value)]);if($('#slice-grams').value)food.portions.push(['1 slice',Number($('#slice-grams').value)]);const barcode=$('#custom-code')?.value;
   if(barcode){
+   if(!/[1-9]/.test(barcode)){toast('Enter a valid nonzero barcode.');return}
    food.barcode=barcode;
    if(state.custom.some(x=>x.id!==food.id&&foodKey(x)===foodKey(food))){alert('This barcode is already saved.');return}
   }
@@ -998,12 +1039,68 @@ function openCustom(query='',original=null){
   matchCache=null;openFood(food)};
  body.append(original?action('Cancel',()=>openFood(original),'text-button wide'):action('Back to search',returnToSearch,'text-button wide'));
 }
-function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
+function downloadDiary(data,name='Food-Diary'){
+ const clean=recoveryDiary(data);
+ if(!clean){toast('No safely exportable diary found. Do not clear app data.');return false}
+ const blob=new Blob([JSON.stringify(clean,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=name+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+ return true;
+}
+function backup(){
+ const data=saveOK?state:recoveryDiary(stored);
+ if(downloadDiary(data,saveOK?'Food-Diary':'Food-Diary-Recovery')){
+  if(saveOK){try{const now=new Date();localStorage.setItem(KEY_LAST_EXPORT,now.toISOString());const label=$('#backup-status');if(label)label.textContent='Last export requested: '+now.toLocaleString()}catch{}}
+  toast(saveOK?'Backup download requested. Keep it somewhere safe.':'Recovery download requested. This file may require repair.');
+ }
+}
+function checkpointBeforeRestore(){
+ const prior=saveOK?recoveryDiary(state):recoveryDiary(stored);
+ if(prior){
+  if(!saveOK||['entries','favorites','custom','weights'].some(k=>prior[k]?.length)||!localStorage.getItem(KEY_RECOVERY))localStorage.setItem(KEY_RECOVERY,JSON.stringify(prior));
+ }else if(stored){
+  // An unreadable value might contain credentials; retain it on this device
+  // only, never send it to the cloud or include it in an export.
+  localStorage.setItem(KEY_RAW_RECOVERY,stored);
+ }
+}
+function restoreDiary(next){
+ if(link)throw Error('Disconnect sync before restoring a backup.');
+ const verified=validateState(next);
+ // Checkpoint then replace atomically. A quota error or competing tab
+ // leaves the current diary and its in-memory records unchanged.
+ if(localStorage.getItem(KEY)!==stored)throw Error('Diary changed in another tab. Reload first.');
+ checkpointBeforeRestore();
+ persist(verified,null);
+ state=verified;saveOK=true;matchCache=null;
+ $('#storage-warning').hidden=true;
+ render();settings();toast('Backup restored. Previous diary kept on this device.');
+}
 function settings(){
- modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods, favorites and weight logs live in this browser. Optional sync sends an encrypted copy to your Worker. The USDA key stays local. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring replaces the current diary only after confirmation.</p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
+ modal('Settings');body.innerHTML='<div class="card"><h3>Private by design</h3><p>Diary entries, custom foods, favorites and weight logs live in this browser. Optional sync sends an encrypted copy to your Worker. The USDA key stays local. Online food lookups send only your search text to food databases. A lookup starts when you submit, or when no close local match is found after a short pause. Clearing site data can erase your diary; export backups.</p></div><div class="card"><h3>USDA branded search</h3><p>Offline search needs no key. Online branded search can use a free <a href="https://fdc.nal.usda.gov/api-guide/" target="_blank" rel="noopener">USDA API key</a> or the limited demo key. The key is saved on this device, not in backups or source code.</p><label class="form-field"><span>Personal key (optional)</span><input id="api-key" type="password" autocomplete="off" value="'+escape(apiKey()==='DEMO_KEY'?'':apiKey())+'"></label><button class="secondary wide" id="key-save">Save key locally</button></div><div class="card"><h3>Backup and restore</h3><p>Save an offline JSON backup or transfer it to another device. Restoring keeps a local recovery copy of the previous diary. Download backups separately; clearing app data erases local recovery too.</p><p id="backup-status"></p><div class="actions" style="margin-top:12px"><button class="secondary" id="export">Export JSON</button><button class="secondary" id="restore">Restore JSON</button></div><button class="secondary wide" id="recovery-export" hidden>Download previous diary</button><input type="file" accept=".json,application/json" id="import" hidden></div><div class="card"><h3>Install on iPhone</h3><p>Open the page in Safari, choose Share → Add to Home Screen → Open as Web App. Cached data is available offline after the first load on supported browsers.</p></div><div class="card"><h3>Data sources</h3><p><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0; SR Legacy 2018, Survey Foods 2021–23, Foundation Foods Oct 2026); <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts</a> (ODbL). Nutrition is approximate; verify packaged food on the label.</p></div>';
  syncSettings();
- $('#key-save').onclick=()=>{try{const k=$('#api-key').value.trim();if(k)localStorage.setItem(KEY_API,k);else localStorage.removeItem(KEY_API);toast('Key saved on this device')}catch{toast('This browser could not store the key.')}};
- $('#export').onclick=backup;$('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' food entries and '+s.weights.length+' weigh-ins from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
+ $('#key-save').onclick=()=>{try{const k=$('#api-key').value.trim();if(k)localStorage.setItem(KEY_API,k);else localStorage.removeItem(KEY_API);searchCache.clear();requestTimes.fdc=[];toast('Key saved on this device')}catch{toast('This browser could not store the key.')}};
+ const backupStatus=$('#backup-status'),recovery=$('#recovery-export');
+ try{
+  const date=localStorage.getItem(KEY_LAST_EXPORT);
+  backupStatus.textContent=date?'Last export requested: '+new Date(date).toLocaleString():'No JSON export recorded on this device.';
+  recovery.hidden=!localStorage.getItem(KEY_RECOVERY);
+  if(localStorage.getItem(KEY_RAW_RECOVERY))backupStatus.textContent+=' An unreadable prior copy is retained locally for repair; it may contain pairing credentials and is not downloadable.';
+ }catch{backupStatus.textContent='Device storage unavailable.'}
+ recovery.onclick=()=>{try{
+  if(downloadDiary(localStorage.getItem(KEY_RECOVERY),'Food-Diary-Previous'))toast('Recovery download requested.');
+ }catch{toast('Could not open previous diary.') }};
+ $('#export').onclick=backup;
+ $('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();
+ $('#import').onchange=async e=>{
+  const f=e.target.files?.[0];if(!f)return;
+  try{
+   if(f.size>25e6)throw Error('Backup is too large.');
+   const s=validateState(JSON.parse(await f.text()));
+   if(link)throw Error('Disconnect sync before restoring a backup.');
+   if(confirm('Replace your current diary with '+s.entries.length+' food entries and '+s.weights.length+' weigh-ins from this backup? A local recovery copy will be kept.'))restoreDiary(s);
+  }catch(err){toast(err.name==='QuotaExceededError'?'Not enough device storage to keep a recovery copy and restore. Current diary unchanged.':err.message||'Could not restore backup.')}
+  finally{e.target.value=''}
+ };
 }
 dialog.addEventListener('close',scheduleSync);
 calendarDialog.addEventListener('close',scheduleSync);
