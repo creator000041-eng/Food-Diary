@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=32';
-import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=32';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=33';
+import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=33';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
@@ -138,7 +138,7 @@ function save(){if(!saveOK)return false;try{
  persist(state,next);link=next;
  if(link)status('Waiting to sync');
  scheduleSync();return true}catch(e){warning('This device could not save changes. Export a backup now; your current entries are still visible.');return false}}
-function toast(msg){let n=$('#toast');n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
+function toast(msg){let n=$('#toast');(dialog.open?dialog:document.body).append(n);n.textContent=msg;n.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,2800)}
 function dayEntries(d=date){return state.entries.filter(e=>e.date===d)}
 function labelDate(d){if(d===today())return 'Today';if(d===shiftDay(today(),-1))return 'Yesterday';return new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'})}
 function action(label,fn,cls='secondary'){let b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=fn;return b}
@@ -426,15 +426,35 @@ window.addEventListener('resize',scheduleViewport);
 window.visualViewport?.addEventListener('resize',scheduleViewport);
 window.visualViewport?.addEventListener('scroll',scheduleViewport);
 syncViewport();
-function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);title.toggleAttribute('autofocus',search);if(!dialog.open)dialog.showModal();else if(search)title.focus({preventScroll:true});else $('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport()}
-$('#close-modal').onclick=()=>dialog.close();
-dialog.addEventListener('close',()=>{resetSearchRequest();selected=null;editing=null});
+// A food-add session stays open until the user explicitly finishes it.
+let searchSession=null;
+function modal(t,search=false){title.textContent=t;dialog.classList.toggle('search-mode',search);
+ const close=$('#close-modal'),back=!!searchSession&&!search;
+ close.textContent=search?'Done':back?'‹':'×';
+ close.setAttribute('aria-label',search?'Done adding foods':back?'Back to search':'Close');
+ close.classList.toggle('modal-done',search);
+ title.toggleAttribute('autofocus',search);if(!dialog.open)dialog.showModal();else if(search)title.focus({preventScroll:true});else $('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport()}
+function dismissModal(){
+ if(searchSession&&!dialog.classList.contains('search-mode')){
+  stopCamera();returnToSearch();
+ }else dialog.close();
+}
+$('#close-modal').onclick=dismissModal;
+dialog.addEventListener('cancel',e=>{if(searchSession&&!dialog.classList.contains('search-mode')){e.preventDefault();dismissModal()}});
+dialog.addEventListener('close',()=>{
+ resetSearchRequest();selected=null;editing=null;searchSession=null;
+ const notice=$('#toast');if(dialog.contains(notice))document.body.append(notice);
+});
 function storeEntry(item,editing=false){
  if(editing)state.entries=state.entries.map(x=>x.id===item.id?item:x);
  else state.entries.push(item);
  const ok=save();
- if(dialog.open)dialog.close();
- tab='diary';render();
+ if(!editing&&searchSession&&dialog.open){
+  render();returnToSearch();
+ }else{
+  if(dialog.open)dialog.close();
+  tab='diary';render();
+ }
  toast(ok?(editing?'Updated':'Food logged'):'Updated in memory; export a backup.');
 }
 function quickRow(row,f,last){
@@ -478,7 +498,7 @@ dialog.addEventListener('close',()=>stopCamera());
 window.addEventListener('pagehide',()=>stopCamera());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera()});
 $('#scan').onclick=async()=>{
- resetSearchRequest();
+ rememberSearchView();resetSearchRequest();
  modal('Scan barcode');
  body.innerHTML='<div class="camera"><video muted playsinline autoplay></video></div><p role="status" class="result-note">Center the barcode across the line.</p><button class="secondary wide">Enter manually</button>';
  const video=body.querySelector('video'),note=body.querySelector('p');
@@ -491,7 +511,7 @@ $('#scan').onclick=async()=>{
  };
  function finish(code){
   stopCamera();searchText=code;onlineResults=[];searchStatus='';matchCache=null;
-  renderSearch();
+  searchSession={scrollTop:0,expanded:false};renderSearch();
   if(!code)$('#query').focus();
   else if(!localMatches().length&&!cachedProducts(code).length)searchOnline(true);
  }
@@ -501,7 +521,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=32');
+  const {decode}=await import('./decoder.mjs?v=33');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -531,10 +551,28 @@ function localMatches(){
 }
 function resolvedSearch(){return suggestSearch(searchText.trim(),localMatches())}
 function resetSearchRequest(){clearTimeout(searchTimer);clearTimeout(typingTimer);searchEpoch++;onlineBusy=false}
-function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';matchCache=null;renderSearch()}
-function renderSearch(){
+function refreshHistoryIndex(){
  historyIndex={...foodHistory(state.entries),last:lastPortions(),customIds:new Set(state.custom.map(f=>f.id))};
- modal('Add food',true);paintedQuery=null;paintedSignature=null;
+ matchCache=null;
+}
+function rememberSearchView(){
+ if(!searchSession||!$('#search-results'))return;
+ searchSession.scrollTop=$('#search-scroll').scrollTop;
+ searchSession.expanded=$('#search-results').dataset.expanded==='true';
+}
+function returnToSearch(){
+ if(!searchSession){openSearch();return}
+ selected=null;editing=null;
+ if($('#search-results')){
+  refreshHistoryIndex();paintedSignature=null;updateSearch();return;
+ }
+ renderSearch(true);
+}
+function openSearch(){resetSearchRequest();selected=null;editing=null;searchText='';onlineResults=[];searchStatus='';searchSession={scrollTop:0,expanded:false};renderSearch()}
+function renderSearch(restoring=false){
+ const view=restoring?searchSession:null;
+ refreshHistoryIndex();
+ modal('Add food',true);paintedQuery=view?searchText.trim():null;paintedSignature=null;
  body.innerHTML='<form id="search-form"><label class="form-field"><input aria-label="Search" autocomplete="off" maxlength="100" enterkeyhint="search" id="query" autocapitalize="none" autocorrect="off" spellcheck="false" type="search" placeholder="Food or barcode" value="'+escape(searchText)+'"></label><button type="submit" class="primary wide" aria-label="Search all foods" id="online-search">Search</button></form>'+displaySelector('search-display-unit')+'<div id="search-scroll"><div id="search-note" class="result-note" role="status" aria-live="polite"></div><div id="search-results" class="search-results"></div></div><button class="secondary wide" id="new-custom">+ Create custom food</button>';
  // Dismiss the search keyboard on an intentional vertical drag, never on a tap.
  const scroll=$('#search-scroll'),query=$('#query');
@@ -555,7 +593,11 @@ function renderSearch(){
  };
  $('#search-display-unit').onchange=e=>{setDisplayUnit(e.target.value);updateSearch()};
  $('#search-form').onsubmit=e=>{e.preventDefault();clearTimeout(typingTimer);$('#query').blur();searchOnline(true)};
- $('#new-custom').onclick=()=>{resetSearchRequest();openCustom(searchText.trim())};updateSearch();if(!searchText&&!state.entries.length&&!state.favorites.length)$('#query').focus({preventScroll:true});
+ $('#new-custom').onclick=()=>{rememberSearchView();resetSearchRequest();openCustom(searchText.trim())};
+ if(view)$('#search-results').dataset.expanded=String(view.expanded);
+ updateSearch();
+ if(view)scroll.scrollTop=view.scrollTop;
+ else if(!searchText&&!state.entries.length&&!state.favorites.length)$('#query').focus({preventScroll:true});
 }
 function searchName(f){
  if(!f.id.startsWith('usda:'))return f.name;
@@ -609,7 +651,7 @@ function updateSearch(){
   ?[...products,...direct,...similar]:[...direct,...products,...similar];
  const ordered=q?rankResults(merged,corrected,historyIndex):merged;
  const expanded=!changedQuery&&result.dataset.expanded==='true';
- const limit=q&&!expanded?5:ordered.length;
+ const limit=expanded?ordered.length:q?5:3;
  result.dataset.expanded=String(expanded);
  for(const f of ordered.slice(0,limit)){
   const d=foodDisplay(f);
@@ -617,7 +659,7 @@ function updateSearch(){
    ?d.detail.split(' · ')[0].replace(/^1 serving(?: [(](.*)[)])?$/i,'$1'):'';
   const detail=[measure,f.source==='Open Food Facts'?f.source:''].filter(Boolean).join(' · ');
   const row=itemRow(f,detail,d.fallback?d.value:d.calories,()=>{
-   resetSearchRequest();openFood(f,null,last.get(f.id));
+   rememberSearchView();resetSearchRequest();openFood(f,null,last.get(f.id));
   });
   row.querySelector('.name').textContent=searchName(f);
   row.dataset.foodId=f.id;
@@ -625,11 +667,14 @@ function updateSearch(){
   if(q)fragment.append(['cup','slice'].includes(displayUnit)&&d.fallback?row:resultWithAdd(row,f));
   else fragment.append(last.has(f.id)||savedIds.has(f.id)?quickRow(row,f,last.get(f.id)):row);
  }
- if(ordered.length>limit){
-  fragment.append(action('Show more',()=>{
-   result.dataset.expanded='true';paintedSignature=null;updateSearch();
-   result.querySelectorAll('[data-food-id]')[limit]?.focus({preventScroll:true});
-  },'text-button wide'));
+ const collapsedLimit=q?5:3;
+ if(ordered.length>collapsedLimit){
+  const toggle=action(expanded?'Show less':'Show more',()=>{
+   result.dataset.expanded=String(!expanded);paintedSignature=null;updateSearch();
+   if(!expanded)result.querySelectorAll('[data-food-id]')[collapsedLimit]?.focus({preventScroll:true});
+  },'text-button wide');
+  toggle.setAttribute('aria-expanded',String(expanded));
+  fragment.append(toggle);
  }
  if(q&&!ordered.length&&!onlineBusy&&!searchStatus){
   const p=document.createElement('p');p.className='empty';p.textContent='No matches';fragment.append(p);
@@ -794,7 +839,7 @@ function openFood(f,e=null,last=null){
  if(e){let remove=action('Remove entry',()=>{if(!confirm('Remove this food from the diary?'))return;dialog.close();tab='diary';removeCard(e)},'danger wide');remove.style.marginTop='15px';body.append(remove)}
  else{
   if(state.custom.some(x=>x.id===f.id))body.append(action('Edit custom food',()=>openCustom('',f),'text-button wide'));
-  body.append(action('Back to search',()=>renderSearch(),'text-button wide'));
+  body.append(action('Back to search',returnToSearch,'text-button wide'));
  }
 }
 function openCustom(query='',original=null){
@@ -838,7 +883,7 @@ function openCustom(query='',original=null){
   state.custom.unshift(food);
   if(!save()){state.custom.shift();alert('Could not save custom food.');return}
   matchCache=null;openFood(food)};
- body.append(original?action('Cancel',()=>openFood(original),'text-button wide'):action('Back to search',()=>renderSearch(),'text-button wide'));
+ body.append(original?action('Cancel',()=>openFood(original),'text-button wide'):action('Back to search',returnToSearch,'text-button wide'));
 }
 function backup(){const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Food-Diary-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
 function settings(){

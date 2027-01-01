@@ -202,3 +202,7 @@ dialog:not(.search-mode) #scan{display:none}
 .weight-ranges button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 5px #0003}
 .weight-show-all{margin-top:10px}
 .weight-graph #weight-chart:has(.empty){min-height:130px;display:grid;place-items:center}
+
+/* Finish the add session explicitly; the detail sheet's back button returns to search. */
+.modal-top .modal-done{width:auto;min-width:60px;padding-inline:12px;font-size:.9rem;font-weight:650}
+dialog .toast{pointer-events:none;bottom:calc(74px + env(safe-area-inset-bottom));text-align:center}
