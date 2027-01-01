@@ -281,3 +281,5 @@ await import('./test-warnings.mjs');
 await import('./test-portion-labels.mjs');
 
 await import('./test-offline.mjs');
+
+await import('./test-date-wheel.mjs');

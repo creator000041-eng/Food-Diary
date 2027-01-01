@@ -1,5 +1,5 @@
-const CACHE='food-diary-static-v49';
-const urls=['./','./index.html','./style.css?v=49','./sync.mjs?v=49','./core.mjs?v=49','./app.mjs?v=49','./decoder.mjs?v=49','./foods.json','./manifest.webmanifest?v=49','./icon-192.png?v=49','./icon-512.png?v=49','./icon.svg?v=49','./apple-touch-icon.png?v=49'];
+const CACHE='food-diary-static-v50';
+const urls=['./','./index.html','./style.css?v=50','./sync.mjs?v=50','./core.mjs?v=50','./app.mjs?v=50','./decoder.mjs?v=50','./foods.json','./manifest.webmanifest?v=50','./icon-192.png?v=50','./icon-512.png?v=50','./icon.svg?v=50','./apple-touch-icon.png?v=50'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(urls.map(url=>new Request(url,{cache:"reload"})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('food-diary-static-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 // A host outage may produce a real HTTP 5xx response, not a rejected fetch.

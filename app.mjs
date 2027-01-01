@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=49';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=49';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=50';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=50';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -461,7 +461,14 @@ function openDatePicker(selected,onSelect){
  const numbers=(min,max)=>Array.from({length:max-min+1},(_,i)=>({value:min+i,label:String(min+i)}));
  let monthWheel,dayWheel,yearWheel;
  const updatePreview=()=>{$('#wheel-preview').textContent=dateText(wheelDate(year,month,preferredDay))};
+ function intendedDay(){
+  // A scroll position can change before its event is delivered. A clamped
+  // day that has not moved retains the user's original day preference.
+  const visible=dayWheel.value();
+  return visible!=null&&visible!==day?visible:preferredDay;
+ }
  function adjustDay(){
+  preferredDay=intendedDay();
   const count=calendarDays(year,month),clamped=Math.min(preferredDay,count);
   if(count!==dayCount||day!==clamped){
    dayCount=count;day=clamped;dayWheel.set(numbers(1,count),day);
@@ -475,7 +482,7 @@ function openDatePicker(selected,onSelect){
  $('#calendar-today').onclick=()=>choose(today());
  $('#calendar-done').onclick=()=>{
   // Sample the center rows at the moment Done is pressed, even if a wheel is still coasting.
-  const selectedDate=wheelDate(yearWheel.value(),monthWheel.value(),dayWheel.value());
+  const selectedDate=wheelDate(yearWheel.value(),monthWheel.value(),intendedDay());
   if(selectedDate)choose(selectedDate);
  };
  calendarDialog.showModal();placeWarning();
@@ -714,7 +721,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=49');
+  const {decode}=await import('./decoder.mjs?v=50');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
