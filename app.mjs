@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=38';
-import {calendarMonth,calendarJump,shiftMonth,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=38';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=39';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=39';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -339,53 +339,86 @@ function copyFoods(){
  };
 }
 const dateText=(d,opts={weekday:'long',month:'long',day:'numeric',year:'numeric'})=>new Date(d+'T12:00:00').toLocaleDateString(undefined,opts);
-function openCalendar(selected,onSelect){
- let month=shiftMonth(selected,0);
- const choose=d=>{calendarDialog.close();onSelect(d)};
- const jump=$('#calendar-jump'),form=$('#calendar-jump-form'),yearField=$('#calendar-year'),monthField=$('#calendar-month-select');
- monthField.replaceChildren(...Array.from({length:12},(_,i)=>new Option(dateText(calendarJump(2000,i+1),{month:'long'}),String(i+1))));
- function setJump(open){
-  form.hidden=!open;
-  $('#calendar-weekdays').hidden=$('#calendar-grid').hidden=open;
-  jump.setAttribute('aria-expanded',String(open));
-  if(open){yearField.value=month.slice(0,4);monthField.value=String(Number(month.slice(5,7)))}
+// Native-feeling inertial wheels: scroll-snap keeps the center row selected.
+const WHEEL_ROW=44;
+function makeDateWheel(element,notify){
+ let values=[],current=0;
+ const nearest=()=>Math.max(0,Math.min(values.length-1,Math.round(element.scrollTop/WHEEL_ROW)));
+ function mark(index){
+  const previous=element.children[current],next=element.children[index];
+  previous?.setAttribute('aria-selected','false');
+  current=index;
+  next?.setAttribute('aria-selected','true');
+  if(next)element.setAttribute('aria-activedescendant',next.id);
  }
- const paint=()=>{
-  const label=dateText(month,{month:'long',year:'numeric'});
-  $('#calendar-month-label').textContent=label;
-  jump.setAttribute('aria-label','Change month or year: '+label);
-  $('#month-prev').disabled=!shiftMonth(month,-1);$('#month-next').disabled=!shiftMonth(month,1);
+ function select(index,move=true){
+  index=Math.max(0,Math.min(values.length-1,index));
+  const changed=index!==current;
+  if(changed)mark(index);
+  if(move)element.scrollTop=index*WHEEL_ROW;
+  if(changed)notify(values[index].value);
+ }
+ function set(items,value){
+  values=items;
   const fragment=document.createDocumentFragment();
-  for(const day of calendarMonth(month)){
-   if(!day){fragment.append(document.createElement('span'));continue}
-   const b=action(String(Number(day.slice(-2))),()=>choose(day),'calendar-day');
-   b.setAttribute('aria-label',dateText(day));b.setAttribute('aria-pressed',String(day===selected));
-   if(day===today())b.classList.add('calendar-current');
-   fragment.append(b);
+  for(const [index,item] of items.entries()){
+   const option=action(item.label,()=>select(index),'wheel-option');
+   option.id=element.id+'-'+index;option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.tabIndex=-1;
+   fragment.append(option);
   }
-  $('#calendar-grid').replaceChildren(fragment);
+  element.replaceChildren(fragment);
+  mark(Math.max(0,items.findIndex(item=>item.value===value)));
+  element.scrollTop=current*WHEEL_ROW;
+ }
+ element.onscroll=()=>{if(values.length)select(nearest(),false)};
+ element.onkeydown=ev=>{
+  const steps={ArrowUp:-1,ArrowDown:1,PageUp:-5,PageDown:5};
+  if(ev.key in steps||ev.key==='Home'||ev.key==='End'){
+   ev.preventDefault();
+   select(ev.key==='Home'?0:ev.key==='End'?values.length-1:current+steps[ev.key]);
+  }
  };
- jump.onclick=()=>setJump(form.hidden);
- form.onsubmit=ev=>{
-  ev.preventDefault();
-  const target=calendarJump(yearField.value,monthField.value);
-  if(!target)return;
-  month=target;setJump(false);paint();jump.focus({preventScroll:true});
- };
- function stepMonth(delta){const next=shiftMonth(month,delta);if(next){month=next;setJump(false);paint()}}
- $('#month-prev').onclick=()=>stepMonth(-1);
- $('#month-next').onclick=()=>stepMonth(1);
- $('#calendar-today').onclick=()=>choose(today());
+ return {set,value:()=>values[nearest()]?.value??values[current]?.value};
+}
+function openDatePicker(selected,onSelect){
+ let [year,month,day]=selected.split('-').map(Number),preferredDay=day,dayCount=0;
+ const choose=d=>{calendarDialog.close();onSelect(d)};
+ const numbers=(min,max)=>Array.from({length:max-min+1},(_,i)=>({value:min+i,label:String(min+i)}));
+ let monthWheel,dayWheel,yearWheel;
+ const updatePreview=()=>{$('#wheel-preview').textContent=dateText(wheelDate(year,month,preferredDay))};
+ function adjustDay(){
+  const count=calendarDays(year,month),clamped=Math.min(preferredDay,count);
+  if(count!==dayCount||day!==clamped){
+   dayCount=count;day=clamped;dayWheel.set(numbers(1,count),day);
+  }
+  updatePreview();
+ }
+ monthWheel=makeDateWheel($('#wheel-month'),v=>{month=v;adjustDay()});
+ dayWheel=makeDateWheel($('#wheel-day'),v=>{day=preferredDay=v;updatePreview()});
+ yearWheel=makeDateWheel($('#wheel-year'),v=>{year=v;adjustDay()});
  $('#calendar-cancel').onclick=()=>calendarDialog.close();
- setJump(false);paint();calendarDialog.showModal();
+ $('#calendar-today').onclick=()=>choose(today());
+ $('#calendar-done').onclick=()=>{
+  // Sample the center rows at the moment Done is pressed, even if a wheel is still coasting.
+  const selectedDate=wheelDate(yearWheel.value(),monthWheel.value(),dayWheel.value());
+  if(selectedDate)choose(selectedDate);
+ };
+ calendarDialog.showModal();
+ monthWheel.set(numbers(1,12).map(item=>({...item,label:dateText(calendarJump(2000,item.value),{month:'long'})})),month);
+ dayCount=calendarDays(year,month);dayWheel.set(numbers(1,dayCount),day);
+ // Practical year range, extended around unusual existing dates without rendering millennia of rows.
+ const present=Number(today().slice(0,4)),years=new Set(numbers(Math.min(1900,present-100),Math.max(2100,present+30)).map(item=>item.value));
+ for(let y=Math.max(1000,year-10);y<=Math.min(9999,year+10);y++)years.add(y);
+ yearWheel.set([...years].sort((a,b)=>a-b).map(v=>({value:v,label:String(v)})),year);
+ updatePreview();
 }
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
- main.innerHTML='<div class="datebar"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><button class="date-trigger" id="date" aria-label="Choose diary date: '+escape(dateText(date))+'"><strong>'+escape(labelDate(date))+'</strong><span>'+escape(dateText(date,date===today()||date===shiftDay(today(),-1)?{month:'short',day:'numeric',year:'numeric'}:{year:'numeric'}))+' <span aria-hidden="true">▾</span></span></button><button class="icon-button" id="next-day" aria-label="Next day">›</button></div>'+
+ main.innerHTML='<div class="datebar"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><button class="date-trigger" id="date" aria-label="Choose diary date: '+escape(dateText(date))+'"><span>'+escape(labelDate(date))+'</span><span aria-hidden="true">▾</span></button><button class="icon-button" id="next-day" aria-label="Next day">›</button></div>'+
  '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
  '<div class="section-title"><h2>Food log</h2><button class="text-button" id="copy-day">Copy foods</button></div><div class="food-list" id="food-log"></div>';
  if(incomplete.some(Boolean)){const n=document.createElement('p');n.className='result-note';n.textContent='“+” indicates a partial macro total; some food labels did not supply that nutrient.';$('.hero').after(n)}
- $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onclick=()=>openCalendar(date,d=>{date=d;render()});
+ $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onclick=()=>openDatePicker(date,d=>{date=d;render()});
 
  $('#copy-day').onclick=copyFoods;
  const log=$('#food-log');
@@ -399,7 +432,7 @@ function renderHistory(){
  main.innerHTML='<div class="section-title"><h2>Last 7 days</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><button class="secondary wide date-field-button" id="history-date" aria-label="Choose diary date">'+escape(dateText(date))+' <span aria-hidden="true">▾</span></button></div>';
  const max=Math.max(1,...days.map(d=>totals(d.a).out[0]));
  for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{date=d;tab='diary';render()};$('#history-days').append(b)}
- $('#history-date').onclick=()=>openCalendar(date,d=>{date=d;tab='diary';render()});
+ $('#history-date').onclick=()=>openDatePicker(date,d=>{date=d;tab='diary';render()});
 }
 // Weight is independent of calorie goals. One weigh-in per local calendar
 // day, stored in kg and displayed in the user's chosen unit.
@@ -454,7 +487,7 @@ function openWeight(original=null){
  const dateField=$('#weight-date'),amount=$('#weight-amount'),dateButton=$('#weight-date-button');
  dateButton.onclick=()=>{
   amount.blur();
-  openCalendar(dateField.value,d=>{
+  openDatePicker(dateField.value,d=>{
    dateField.value=d;
    dateButton.textContent=dateText(d)+' ▾';
   });
@@ -598,7 +631,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=38');
+  const {decode}=await import('./decoder.mjs?v=39');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
