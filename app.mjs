@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=34';
-import {swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=34';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=35';
+import {swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=35';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
@@ -549,7 +549,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=34');
+  const {decode}=await import('./decoder.mjs?v=35');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -982,6 +982,25 @@ if('serviceWorker' in navigator&&window.isSecureContext){
  }).catch(()=>{});
 }
 
+// Display confirmation only after a real reload, not on every app launch.
+const RELOAD_MARKER='food-diary:reload-start';
+function showReloadFeedback(){
+ let requested=false;
+ try{
+  const started=Number(sessionStorage.getItem(RELOAD_MARKER)||0);
+  sessionStorage.removeItem(RELOAD_MARKER);
+  requested=started>0&&Date.now()-started>=0&&Date.now()-started<30000;
+ }catch{}
+ const navigation=performance.getEntriesByType?.('navigation')?.[0];
+ if(!requested&&(navigation?navigation.type!=='reload':performance.navigation?.type!==1))return;
+ const notice=document.createElement('div');
+ notice.id='reload-feedback';notice.setAttribute('role','status');
+ notice.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/></svg><span>Reloaded</span>';
+ document.body.append(notice);
+ setTimeout(()=>notice.remove(),1650);
+}
+showReloadFeedback();
+
 // Reload the document on release. The normal startup path handles sync.
 function enablePullRefresh(){
  const indicator=document.createElement('div');
@@ -1027,8 +1046,17 @@ function enablePullRefresh(){
    return;
   }
   busy=true;
+  // Keep the spinner visible during navigation rather than fading it
+  // immediately with the returning content.
+  clearTimeout(settleTimer);
+  setTimeout(()=>shell.classList.remove('settling'),reduced.matches?0:265);
+  indicator.classList.remove('settling');
   indicator.classList.add('reloading');
+  indicator.hidden=false;
   indicator.setAttribute('aria-label','Reloading');
+  arrow.style.removeProperty('transform');
+  arrow.style.opacity=1;
+  try{sessionStorage.setItem(RELOAD_MARKER,String(Date.now()))}catch{}
   setTimeout(()=>location.reload(),reduced.matches?0:125);
  }
  document.addEventListener('touchstart',ev=>{

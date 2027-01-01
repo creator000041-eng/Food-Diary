@@ -233,3 +233,5 @@ console.log('All nutrition scaling, data validation, database search, verified U
 await import('./test-sync.mjs');
 
 await import('./test-swipe.mjs');
+
+await import('./test-reload.mjs');
