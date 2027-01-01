@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=19';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=19';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=20';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight} from './core.mjs?v=20';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit';
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
@@ -591,3 +591,84 @@ $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-ta
 render();
 fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.')});
 if('serviceWorker' in navigator&&(window.isSecureContext))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+// Refresh in place to preserve the selected day, pending Undo and offline use.
+async function refreshDiary(){
+ if(!saveOK)return 'Export your diary before refreshing.';
+ if(controller)return 'Sync already in progress';
+ const previous=stored?validateState(JSON.parse(stored)):blank();
+ if(JSON.stringify(previous)!==JSON.stringify(state))return 'Unsaved changes · refresh skipped';
+ const raw=localStorage.getItem(KEY);
+ if(raw!==stored){
+  if(!raw)return 'Local diary missing · refresh skipped';
+  const next=JSON.parse(raw);
+  state=validateState(next);
+  stored=raw;
+  link=next.sync??null;
+ }
+ matchCache=null;
+ render();
+ if(!link)return navigator.onLine?'Diary refreshed':'Refreshed offline';
+ clearTimeout(syncTimer);
+ await syncDiary();
+ return statusText;
+}
+
+function enablePullRefresh(){
+ const indicator=document.createElement('div');
+ indicator.id='pull-refresh';
+ indicator.role='status';
+ indicator.hidden=true;
+ document.body.append(indicator);
+ const threshold=84;
+ let start=null,busy=false,hideTimer;
+ function cancel(){
+  if(!start)return;
+  start=null;
+  indicator.hidden=true;
+ }
+ async function release(){
+  busy=true;
+  indicator.style.transform='translate(-50%, 12px)';
+  indicator.textContent='Refreshing…';
+  try{
+   const [message]=await Promise.all([refreshDiary(),new Promise(done=>setTimeout(done,300))]);
+   indicator.textContent=message;
+  }catch{
+   indicator.textContent='Refresh failed · check device storage';
+  }finally{
+   busy=false;
+   hideTimer=setTimeout(()=>indicator.hidden=true,2200);
+  }
+ }
+ document.addEventListener('touchstart',ev=>{
+  cancel();
+  if(busy||dialog.open||scrollY>0||ev.touches.length!==1||window.visualViewport?.scale>1||
+     ev.target.closest('input,select,textarea,.tabs,.toast'))return;
+  const point=ev.touches[0];
+  start={x:point.clientX,y:point.clientY,active:false,ready:false};
+ },{passive:true});
+ document.addEventListener('touchmove',ev=>{
+  if(!start)return;
+  if(dialog.open||scrollY>0||ev.touches.length!==1)return cancel();
+  const point=ev.touches[0],dx=Math.abs(point.clientX-start.x),dy=point.clientY-start.y;
+  if(!start.active&&Math.max(dx,Math.abs(dy))<7)return;
+  if(dy<=0||dy<dx*1.5)return cancel();
+  if(ev.cancelable)ev.preventDefault();
+  start.active=true;
+  start.ready=dy>=threshold;
+  clearTimeout(hideTimer);
+  indicator.hidden=false;
+  indicator.style.transform='translate(-50%, '+Math.min(24,dy*.65-42)+'px)';
+  const label=start.ready?'Release to refresh':'↓ Pull to refresh';
+  if(indicator.textContent!==label)indicator.textContent=label;
+ },{passive:false});
+ document.addEventListener('touchcancel',cancel,{passive:true});
+ document.addEventListener('touchend',ev=>{
+  if(!start?.active)return cancel();
+  if(ev.cancelable)ev.preventDefault();
+  if(!start.ready||dialog.open||scrollY>0)return cancel();
+  start=null;
+  release();
+ },{passive:false});
+}
+enablePullRefresh();

@@ -137,3 +137,7 @@ dialog.search-mode[open]{
 .diary-card .food-row{position:relative;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 .toast:has(.undo){padding:3px 8px 3px 18px}
 .undo{min-height:44px;padding:0 14px;margin-left:16px;font-weight:700;background:transparent;text-decoration:underline}
+
+html{overscroll-behavior-y:contain}
+#pull-refresh{position:fixed;top:env(safe-area-inset-top,0px);left:50%;z-index:15;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 16px #0005;padding:10px 16px;border-radius:22px;font-weight:600;font-size:14px;width:max-content;max-width:90vw;text-align:center}
+@media(prefers-reduced-motion:reduce){#pull-refresh{transform:translate(-50%,12px)!important}}

@@ -114,3 +114,7 @@ whole food names match comparable USDA records in core.mjs. These options
 are marked estimated and their basis appears under Food details. Choose
 **1 cup (enter weight)** to override an estimate. Unknown densities still
 require a measurement. No calories or macros are filled in from other foods.
+
+On a touch screen, pull down at the top of Diary, History or My foods and
+release when prompted. This refreshes the diary in place and requests an
+immediate sync if connected. Offline, it refreshes the saved local diary.
