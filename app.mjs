@@ -1,7 +1,8 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=29';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight} from './core.mjs?v=29';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=30';
+import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=30';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
-const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit';
+const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
+let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
 let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -331,31 +332,46 @@ function renderWeight(){
  const series=weightSeries(state.weights,weightUnit),latest=series.at(-1);
  main.innerHTML='<div class="section-title weight-title"><h2>Weight</h2><label class="weight-unit"><span>Unit</span><select id="weight-unit" aria-label="Weight unit"><option value="lb">lb</option><option value="kg">kg</option></select></label></div>'+
  '<section class="card weight-overview"><p class="kicker">Latest weight</p><div class="weight-number">'+(latest?fmt(latest.value,2)+' <span>'+weightUnit+'</span>':'—')+'</div><p>'+(latest?escape(labelDate(latest.date)):'Record a weigh-in to get started.')+'</p><button class="primary wide" id="log-weight">+ Log weight</button></section>'+
- '<section class="card weight-graph"><h3>Weight over time</h3><div id="weight-chart"></div></section><div class="section-title"><h2>Weigh-ins</h2><span class="pill">'+series.length+'</span></div><div class="food-list" id="weight-log"></div>';
+ '<section class="card weight-graph"><h3>Weight over time</h3><div id="weight-chart"></div><div class="weight-ranges" role="group" aria-label="Weight graph time range">'+WEIGHT_RANGES.map(([key,label])=>'<button type="button" data-range="'+key+'" aria-pressed="'+(weightRange===key)+'">'+label+'</button>').join('')+'</div></section><div class="section-title"><h2>Weigh-ins</h2><span class="pill">'+series.length+'</span></div><div class="food-list" id="weight-log"></div><button type="button" class="secondary wide weight-show-all" id="weight-show-all" aria-controls="weight-log" aria-expanded="false" hidden>Show all</button>';
  $('#weight-unit').value=weightUnit;
  $('#weight-unit').onchange=e=>{weightUnit=e.target.value;try{localStorage.setItem(KEY_WEIGHT_UNIT,weightUnit)}catch{}renderWeight()};
  $('#log-weight').onclick=()=>openWeight();
- const graph=weightGraph(state.weights,weightUnit),chart=$('#weight-chart');
- if(!graph){chart.innerHTML='<p class="empty">Your graph will appear after your first weigh-in.</p>'}
- else{
-  const x1=52,x2=345,y1=18,y2=178;
-  const dots=graph.points.map(p=>[x1+p.x*(x2-x1),y1+p.y*(y2-y1)]);
-  const coords=dots.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join(' ');
-  const tickLines=Array.from({length:4},(_,i)=>{
-   const y=y1+i*(y2-y1)/3,value=graph.hi-i*(graph.hi-graph.lo)/3;
-   return '<line x1="'+x1+'" x2="'+x2+'" y1="'+y+'" y2="'+y+'" class="weight-grid"/><text x="'+(x1-7)+'" y="'+(y+4)+'" text-anchor="end">'+escape(fmt(value,1))+'</text>';
-  }).join('');
-  const first=series[0].date,last=latest.date,short=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',...(first.slice(0,4)!==last.slice(0,4)?{year:'2-digit'}:{})});
-  const dateLabels=first===last?'<text x="'+((x1+x2)/2)+'" y="204" text-anchor="middle">'+escape(short(first))+'</text>':'<text x="'+x1+'" y="204">'+escape(short(first))+'</text><text x="'+x2+'" y="204" text-anchor="end">'+escape(short(last))+'</text>';
-  chart.innerHTML='<svg class="weight-line-chart" viewBox="0 0 360 216" role="img" aria-label="Weight in '+weightUnit+' from '+first+' to '+last+'; latest '+fmt(latest.value,2)+' '+weightUnit+'"><g class="weight-labels">'+tickLines+dateLabels+'</g>'+(dots.length>1?'<polyline class="weight-line" points="'+coords+'"/>':'')+dots.map(([x,y])=>'<circle class="weight-point" cx="'+x.toFixed(2)+'" cy="'+y.toFixed(2)+'" r="'+(dots.length>100?2:4)+'"/>').join('')+'</svg>';
- }
- const list=$('#weight-log');
- for(const w of series.slice().reverse()){
+ main.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
+  weightRange=b.dataset.range;try{localStorage.setItem(KEY_WEIGHT_RANGE,weightRange)}catch{}
+  main.querySelectorAll('[data-range]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.range===weightRange)));
+  drawWeightChart();
+ });
+ $('#weight-show-all').onclick=()=>{showAllWeights=!showAllWeights;renderWeightHistory()};
+ drawWeightChart();renderWeightHistory();
+}
+function drawWeightChart(){
+ const graph=weightGraph(filterWeights(state.weights,weightRange),weightUnit),chart=$('#weight-chart');
+ if(!graph){chart.innerHTML='<p class="empty">'+(state.weights.length?'No weigh-ins in this range. Choose All time to see earlier records.':'Your graph will appear after your first weigh-in.')+'</p>';return}
+ const x1=52,x2=345,y1=18,y2=178;
+ const dots=graph.points.map(p=>({x:x1+p.x*(x2-x1),y:y1+p.y*(y2-y1)}));
+ const coord=p=>p.x.toFixed(2)+','+p.y.toFixed(2);
+ const path='M'+coord(dots[0])+weightCurve(dots).map(seg=>' C'+coord(seg.c1)+' '+coord(seg.c2)+' '+coord(seg.end)).join('');
+ const tickLines=Array.from({length:4},(_,i)=>{
+  const y=y1+i*(y2-y1)/3,value=graph.hi-i*(graph.hi-graph.lo)/3;
+  return '<line x1="'+x1+'" x2="'+x2+'" y1="'+y+'" y2="'+y+'" class="weight-grid"/><text x="'+(x1-7)+'" y="'+(y+4)+'" text-anchor="end">'+escape(fmt(value,1))+'</text>';
+ }).join('');
+ const latest=graph.series.at(-1),first=graph.series[0].date,last=latest.date,short=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',...(first.slice(0,4)!==last.slice(0,4)?{year:'2-digit'}:{})});
+ const dateLabels=first===last?'<text x="'+((x1+x2)/2)+'" y="204" text-anchor="middle">'+escape(short(first))+'</text>':'<text x="'+x1+'" y="204">'+escape(short(first))+'</text><text x="'+x2+'" y="204" text-anchor="end">'+escape(short(last))+'</text>';
+ chart.innerHTML='<svg class="weight-line-chart" viewBox="0 0 360 216" role="img" aria-label="Weight in '+weightUnit+' from '+first+' to '+last+'; latest '+fmt(latest.value,2)+' '+weightUnit+'"><g class="weight-labels">'+tickLines+dateLabels+'</g>'+(dots.length>1?'<path class="weight-line" d="'+path+'"/>':'')+dots.map(p=>'<circle class="weight-point" cx="'+p.x.toFixed(2)+'" cy="'+p.y.toFixed(2)+'" r="'+(dots.length>100?1.7:3)+'"/>').join('')+'</svg>';
+}
+function renderWeightHistory(){
+ const list=$('#weight-log'),toggle=$('#weight-show-all'),count=state.weights.length;
+ if(count<=3)showAllWeights=false;
+ list.replaceChildren();
+ for(const w of weightHistory(state.weights,weightUnit,showAllWeights)){
   const row=itemRow({name:labelDate(w.date)},w.date,fmt(w.value,2)+' '+weightUnit,()=>openWeight(w));
   row.setAttribute('aria-label','Edit weight on '+w.date+', '+fmt(w.value,2)+' '+weightUnit);
   list.append(row);
  }
- if(!series.length)list.innerHTML='<p class="empty">No weigh-ins logged</p>';
+ if(!count)list.innerHTML='<p class="empty">No weigh-ins logged</p>';
+ toggle.hidden=count<=3;
+ toggle.textContent=showAllWeights?'Show less':'Show all ('+count+')';
+ toggle.setAttribute('aria-expanded',String(showAllWeights));
 }
 function openWeight(original=null){
  modal(original?'Edit weight':'Log weight');
@@ -480,7 +496,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=29');
+  const {decode}=await import('./decoder.mjs?v=30');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){

@@ -196,3 +196,9 @@ dialog:not(.search-mode) #scan{display:none}
 .weight-labels{fill:var(--muted);font:12px system-ui,sans-serif}
 .weight-line{stroke:var(--accent);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .weight-point{fill:var(--accent);stroke:var(--card);stroke-width:1.5}
+
+.weight-ranges{display:flex;padding:3px;gap:4px;background:var(--field);border:1px solid var(--line);border-radius:12px;margin-top:6px}
+.weight-ranges button{flex:1;min-width:0;white-space:nowrap;min-height:40px;border-radius:9px;background:transparent;color:var(--muted);font-size:.85rem;font-weight:650}
+.weight-ranges button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 5px #0003}
+.weight-show-all{margin-top:10px}
+.weight-graph #weight-chart:has(.empty){min-height:130px;display:grid;place-items:center}

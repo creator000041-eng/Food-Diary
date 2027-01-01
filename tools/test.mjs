@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight} from '../core.mjs';
+import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -68,6 +68,26 @@ const graph=weightGraph([w3,w1,w2]);
 assert.deepEqual(graph.series.map(w=>w.date),[w1.date,w2.date,w3.date]);
 assert.deepEqual(graph.points.map(p=>p.x),[0,.25,1]);
 assert.ok(graph.points.every(p=>p.y>=0&&p.y<=1));
+// Time-range changes never change saved measurements or the history list.
+const rangeWeights=['2025-11-01','2026-04-01','2026-07-01','2026-10-01','2026-12-31'].map((d,i)=>makeWeight(d,150+i,'lb'));
+assert.equal(weightRangeStart('3m','2026-12-31'),'2026-09-30');
+assert.equal(weightRangeStart('6m','2026-12-31'),'2026-06-30');
+assert.equal(weightRangeStart('year','2024-02-29'),'2023-02-28');
+assert.deepEqual(['3m','6m','year','all'].map(r=>filterWeights(rangeWeights,r,'2026-12-31').length),[2,3,4,5]);
+assert.deepEqual(weightHistory(rangeWeights).map(w=>w.date),['2026-12-31','2026-10-01','2026-07-01']);
+assert.equal(weightHistory(rangeWeights,'lb',true).length,5);
+const zigzag=[{x:0,y:0.3},{x:.1,y:.8},{x:.55,y:.6},{x:1,y:.1}];
+const segments=weightCurve(zigzag);assert.equal(segments.length,3);
+for(const [i,seg] of segments.entries()){
+ assert.deepEqual(seg.start,zigzag[i]);assert.deepEqual(seg.end,zigzag[i+1]);
+ for(const p of [seg.c1,seg.c2]){
+  assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
+  assert.ok(p.x>=seg.start.x&&p.x<=seg.end.x);
+  assert.ok(p.y>=Math.min(seg.start.y,seg.end.y)&&p.y<=Math.max(seg.start.y,seg.end.y));
+ }
+}
+assert.deepEqual(weightCurve([]),[]);
+
 assert.equal(shiftDay('2026-12-31',1),'2027-01-01');
 for(const q of ['banana','chicken breast','peanut butter','yogurt','white rice','cheerios','scrambled egg']){const started=performance.now(),hits=searchLocal(rows,[],q);assert.ok(hits.length>0,q);console.log(q,'→',hits[0].name,'('+Math.round(performance.now()-started)+'ms)')}
 const sample=JSON.parse(fs.readFileSync('tools/usda-branded-fixture.json','utf8'));const fdc=fromFdc(sample);assert.ok(validFood(fdc));assert.equal(fdc.n[0],359);assert.equal(fdc.n[1],12.8);

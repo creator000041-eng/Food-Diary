@@ -151,6 +151,37 @@ export function saveWeight(weights,record,{editId=null,replace=false,move=false}
 export function weightSeries(weights,unit='lb'){
  return weights.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>({...w,value:weightValue(w.kg,unit)}));
 }
+export const WEIGHT_RANGES=[['3m','3M'],['6m','6M'],['year','Year'],['all','All time']];
+export function weightRangeStart(range,asOf=today()){
+ const months={'3m':3,'6m':6,year:12}[range];if(!months||!validDate(asOf))return null;
+ const [y,m,d]=asOf.split('-').map(Number),start=new Date(y,m-1-months,1,12);
+ const days=new Date(start.getFullYear(),start.getMonth()+1,0,12).getDate();
+ start.setDate(Math.min(d,days));return dateKey(start);
+}
+export function filterWeights(weights,range='all',asOf=today()){
+ const start=weightRangeStart(range,asOf);
+ return start?weights.filter(w=>w.date>=start&&w.date<=asOf):weights.slice();
+}
+export function weightHistory(weights,unit='lb',expanded=false){
+ const list=weightSeries(weights,unit).reverse();return expanded?list:list.slice(0,3);
+}
+// Shape-preserving cubic: each segment's two control points remain between
+// its measurements, so smoothing cannot invent a higher or lower peak.
+export function weightCurve(points){
+ if(points.length<2)return [];
+ const slopes=points.slice(1).map((p,i)=>(p.y-points[i].y)/(p.x-points[i].x));
+ const tangent=points.map((_,i)=>{
+  if(i===0)return slopes[0];
+  if(i===points.length-1)return slopes.at(-1);
+  const a=slopes[i-1],b=slopes[i];
+  if(!a||!b||Math.sign(a)!==Math.sign(b))return 0;
+  return Math.sign(a)*Math.min(2*Math.abs(a*b)/(Math.abs(a)+Math.abs(b)),3*Math.abs(a),3*Math.abs(b));
+ });
+ return points.slice(1).map((end,i)=>{
+  const start=points[i],dx=(end.x-start.x)/3,lo=Math.min(start.y,end.y),hi=Math.max(start.y,end.y),clamp=y=>Math.max(lo,Math.min(hi,y));
+  return {start,c1:{x:start.x+dx,y:clamp(start.y+tangent[i]*dx)},c2:{x:end.x-dx,y:clamp(end.y-tangent[i+1]*dx)},end};
+ });
+}
 export function weightGraph(weights,unit='lb'){
  const series=weightSeries(weights,unit);if(!series.length)return null;
  const stamp=w=>Date.parse(w.date+'T00:00:00Z');
