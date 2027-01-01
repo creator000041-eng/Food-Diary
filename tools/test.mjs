@@ -247,3 +247,5 @@ await import('./test-sync.mjs');
 await import('./test-swipe.mjs');
 
 await import('./test-reload.mjs');
+
+await import('./test-pull.mjs');
