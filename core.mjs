@@ -20,6 +20,21 @@ export const today=()=>dateKey(new Date());
 export function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 export function shiftDay(s,d){const [y,m,a]=s.split('-').map(Number);return dateKey(new Date(y,m-1,a+d,12))}
 export function validDate(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&dateKey(new Date(s+'T12:00:00'))===s}
+// Use local calendar dates (not UTC) for the month picker.
+export function shiftMonth(date,delta){
+ const d=new Date(date+'T12:00:00');d.setDate(1);d.setMonth(d.getMonth()+delta);
+ const result=dateKey(d);return validDate(result)?result:null;
+}
+export function calendarMonth(date){
+ const first=shiftMonth(date,0);if(!first)return [];
+ const d=new Date(first+'T12:00:00'),offset=d.getDay();
+ const days=Array.from({length:42},(_,i)=>{
+  if(i<offset)return null;
+  const key=shiftDay(first,i-offset);
+  return key.slice(0,7)===first.slice(0,7)?key:null;
+ });
+ return days;
+}
 export const finite=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=LIMIT;
 export const clean=x=>String(x??'').trim().slice(0,200);
 export function foodFromRow(r){return {id:'usda:'+r[0],name:r[1],source:'USDA · '+r[2],basis:'100g',n:r.slice(3,7),portions:r[7],url:'https://fdc.nal.usda.gov/food-details/'+r[0]+'/nutrients'}}

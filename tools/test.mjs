@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {swipeIntent,swipeCommit,restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
+import {calendarMonth,shiftMonth,swipeIntent,swipeCommit,restoreTab,isSlice,sliceable,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -33,6 +33,15 @@ assert.equal(swipeCommit(84,84,400,.9),true);
 assert.equal(swipeCommit(84,84,400,0),false);
 assert.equal(swipeCommit(160,180,400,1),false);
 assert.equal(swipeCommit(70,70,280,0),false);
+assert.equal(shiftMonth('2026-12-31',1),'2027-01-01');
+assert.equal(shiftMonth('2027-01-31',-1),'2026-12-01');
+const leap=calendarMonth('2024-02-29');
+assert.equal(leap.length,42);
+assert.equal(leap[4],'2024-02-01');
+assert.equal(leap.filter(Boolean).length,29);
+assert.equal(leap.filter(Boolean).at(-1),'2024-02-29');
+assert.equal(calendarMonth('2025-02-01').filter(Boolean).length,28);
+assert.equal(calendarMonth('2026-02-01')[0],'2026-02-01');
 for(const tab of ['diary','history','weight','foods'])assert.equal(restoreTab(tab,'diary'),tab);
 assert.equal(restoreTab('invalid','weight'),'weight');
 assert.equal(restoreTab(null,undefined),'diary');

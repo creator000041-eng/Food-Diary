@@ -1,6 +1,7 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=35';
-import {swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=35';
-const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=36';
+import {calendarMonth,shiftMonth,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=36';
+const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
+const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
 let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
@@ -49,7 +50,7 @@ function scheduleSync(){
  if(link)syncTimer=setTimeout(()=>syncDiary(),1000);
 }
 async function syncDiary(manual=false){
- if(!link||!saveOK||controller||(!manual&&(document.hidden||dialog.open||document.querySelector('.diary-card.dragging'))))return;
+ if(!link||!saveOK||controller||(!manual&&(document.hidden||modalOpen()||document.querySelector('.diary-card.dragging'))))return;
  if(!navigator.onLine){status('Offline · saved locally');return}
  const config=link,snapshot=stored;
  if(localStorage.getItem(KEY)!==stored){status('Diary changed in another tab. Reload first.');return}
@@ -57,7 +58,7 @@ async function syncDiary(manual=false){
   status('Save or export local changes before syncing.');return;
  }
  const active=()=>config===link&&snapshot===stored&&localStorage.getItem(KEY)===snapshot&&
-  (manual?!!$('#sync-status'):!dialog.open)&&!controller.signal.aborted;
+  (manual?!!$('#sync-status'):!modalOpen())&&!controller.signal.aborted;
  controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),20000);
  status('Syncing…');
@@ -337,13 +338,36 @@ function copyFoods(){
   dialog.close();render();toast(copies.length===1?'Food copied':'Foods copied');
  };
 }
+const dateText=(d,opts={weekday:'long',month:'long',day:'numeric',year:'numeric'})=>new Date(d+'T12:00:00').toLocaleDateString(undefined,opts);
+function openCalendar(selected,onSelect){
+ let month=shiftMonth(selected,0);
+ const choose=d=>{calendarDialog.close();onSelect(d)};
+ const paint=()=>{
+  $('#calendar-month').textContent=dateText(month,{month:'long',year:'numeric'});
+  $('#month-prev').disabled=!shiftMonth(month,-1);$('#month-next').disabled=!shiftMonth(month,1);
+  const fragment=document.createDocumentFragment();
+  for(const day of calendarMonth(month)){
+   if(!day){fragment.append(document.createElement('span'));continue}
+   const b=action(String(Number(day.slice(-2))),()=>choose(day),'calendar-day');
+   b.setAttribute('aria-label',dateText(day));b.setAttribute('aria-pressed',String(day===selected));
+   if(day===today())b.classList.add('calendar-current');
+   fragment.append(b);
+  }
+  $('#calendar-grid').replaceChildren(fragment);
+ };
+ $('#month-prev').onclick=()=>{const prev=shiftMonth(month,-1);if(prev){month=prev;paint()}};
+ $('#month-next').onclick=()=>{const next=shiftMonth(month,1);if(next){month=next;paint()}};
+ $('#calendar-today').onclick=()=>choose(today());
+ $('#calendar-cancel').onclick=()=>calendarDialog.close();
+ paint();calendarDialog.showModal();
+}
 function renderDiary(){
  const entries=dayEntries(),{out,incomplete}=totals(entries);
- main.innerHTML='<div class="datebar"><h2>'+escape(labelDate(date))+'</h2><div class="date-select"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><input class="date-input" id="date" aria-label="Diary date" type="date" value="'+date+'"><button class="icon-button" id="next-day" aria-label="Next day">›</button></div></div>'+
+ main.innerHTML='<div class="datebar"><button class="icon-button" id="previous" aria-label="Previous day">‹</button><button class="date-trigger" id="date" aria-label="Choose diary date: '+escape(dateText(date))+'"><strong>'+escape(labelDate(date))+'</strong><span>'+escape(dateText(date,date===today()||date===shiftDay(today(),-1)?{month:'short',day:'numeric',year:'numeric'}:{year:'numeric'}))+' <span aria-hidden="true">▾</span></span></button><button class="icon-button" id="next-day" aria-label="Next day">›</button></div>'+
  '<section class="hero" aria-label="Daily nutrition"><p class="kicker">Total logged</p><div class="cal">'+fmt(out[0])+'<span class="unit">Cal</span></div><div class="macros">'+LABELS.slice(1).map((l,i)=>'<div class="macro"><label>'+l+'</label><strong>'+fmt(out[i+1],1)+(incomplete[i+1]?'+':'')+' <span style="font-size:14px;font-weight:500">g</span></strong></div>').join('')+'</div></section>'+
  '<div class="section-title"><h2>Food log</h2><button class="text-button" id="copy-day">Copy foods</button></div><div class="food-list" id="food-log"></div>';
  if(incomplete.some(Boolean)){const n=document.createElement('p');n.className='result-note';n.textContent='“+” indicates a partial macro total; some food labels did not supply that nutrient.';$('.hero').after(n)}
- $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;render()}};
+ $('#previous').onclick=()=>{date=shiftDay(date,-1);render()};$('#next-day').onclick=()=>{date=shiftDay(date,1);render()};$('#date').onclick=()=>openCalendar(date,d=>{date=d;render()});
 
  $('#copy-day').onclick=copyFoods;
  const log=$('#food-log');
@@ -354,10 +378,10 @@ function renderDiary(){
 }
 function renderHistory(){
  const days=Array.from({length:7},(_,i)=>shiftDay(date,i-6)).map(d=>({d,a:dayEntries(d)}));const active=days.filter(d=>d.a.length);const sums=active.map(d=>totals(d.a));const average=sums.length?sums.reduce((a,b)=>a+b.out[0],0)/sums.length:0;
- main.innerHTML='<div class="section-title"><h2>Last 7 days</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><label class="form-field"><span>Diary date</span><input type="date" id="history-date" value="'+date+'"></label></div>';
+ main.innerHTML='<div class="section-title"><h2>Last 7 days</h2><span class="pill">'+active.length+'/7 logged</span></div><section class="card"><h3>'+fmt(average)+' Cal</h3><p>Average across days with entries, not unlogged days.</p></section><div class="card" id="history-days"></div><div class="card"><h3>Jump to a date</h3><button class="secondary wide date-field-button" id="history-date" aria-label="Choose diary date">'+escape(dateText(date))+' <span aria-hidden="true">▾</span></button></div>';
  const max=Math.max(1,...days.map(d=>totals(d.a).out[0]));
  for(const {d,a} of days){const kcal=totals(a).out[0],b=document.createElement('button');b.className='hist-row';b.innerHTML='<span>'+escape(labelDate(d))+'</span><span class="hist-bars"><i style="width:'+Math.max(0,kcal/max*100)+'%"></i></span><strong>'+ (a.length?fmt(kcal):'—')+'</strong>';b.onclick=()=>{date=d;tab='diary';render()};$('#history-days').append(b)}
- $('#history-date').onchange=e=>{if(validDate(e.target.value)){date=e.target.value;tab='diary';render()}};
+ $('#history-date').onclick=()=>openCalendar(date,d=>{date=d;tab='diary';render()});
 }
 // Weight is independent of calorie goals. One weigh-in per local calendar
 // day, stored in kg and displayed in the user's chosen unit.
@@ -408,8 +432,15 @@ function renderWeightHistory(){
 }
 function openWeight(original=null){
  modal(original?'Edit weight':'Log weight');
- body.innerHTML='<form id="weight-form"><label class="form-field"><span>Date</span><input type="date" id="weight-date" required value="'+(original?.date??today())+'"></label><label class="form-field"><span>Weight ('+weightUnit+')</span><input id="weight-amount" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="Enter weight" value="'+(original?Number(weightValue(original.kg,weightUnit).toFixed(2)):'')+'"></label><p class="result-note">One weigh-in per date. Adding a different date keeps your other weigh-ins. '+(link?'Saved with your encrypted diary.':'Saved on this device.')+'</p><button class="primary wide" type="submit">Save weight</button></form>';
- const dateField=$('#weight-date'),amount=$('#weight-amount');
+ body.innerHTML='<form id="weight-form"><div class="form-field"><span>Date</span><input type="hidden" id="weight-date" value="'+(original?.date??today())+'"><button type="button" class="secondary wide date-field-button" id="weight-date-button" aria-label="Choose weigh-in date">'+escape(dateText(original?.date??today()))+' <span aria-hidden="true">▾</span></button></div><label class="form-field"><span>Weight ('+weightUnit+')</span><input id="weight-amount" type="number" inputmode="decimal" min="0.001" step="any" required placeholder="Enter weight" value="'+(original?Number(weightValue(original.kg,weightUnit).toFixed(2)):'')+'"></label><p class="result-note">One weigh-in per date. Adding a different date keeps your other weigh-ins. '+(link?'Saved with your encrypted diary.':'Saved on this device.')+'</p><button class="primary wide" type="submit">Save weight</button></form>';
+ const dateField=$('#weight-date'),amount=$('#weight-amount'),dateButton=$('#weight-date-button');
+ dateButton.onclick=()=>{
+  amount.blur();
+  openCalendar(dateField.value,d=>{
+   dateField.value=d;
+   dateButton.textContent=dateText(d)+' ▾';
+  });
+ };
  $('#weight-form').onsubmit=ev=>{
   ev.preventDefault();
   try{
@@ -549,7 +580,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=35');
+  const {decode}=await import('./decoder.mjs?v=36');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -921,13 +952,14 @@ function settings(){
  $('#export').onclick=backup;$('#restore').onclick=()=>link?alert('Disconnect sync before replacing the local diary.'):$('#import').click();$('#import').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>25e6)throw Error('Backup is too large.');const s=validateState(JSON.parse(await f.text()));if(confirm('Replace your current diary with '+s.entries.length+' food entries and '+s.weights.length+' weigh-ins from this backup? Export your current diary first if needed.')){state=s;saveOK=true;const ok=save();if(ok)$('#storage-warning').hidden=true;render();toast(ok?'Backup restored':'Backup opened in memory; export it again.')}}catch(err){toast(err.message||'Could not restore backup.')}finally{e.target.value=''}};
 }
 dialog.addEventListener('close',scheduleSync);
+calendarDialog.addEventListener('close',scheduleSync);
 window.addEventListener('online',scheduleSync);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleSync()});
 window.addEventListener('storage',ev=>{
  if(ev.key!==KEY||!ev.newValue)return;
  try{
   const next=JSON.parse(ev.newValue);
-    if(dialog.open||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
+    if(modalOpen()||!saveOK||stored&&JSON.stringify(state)!==JSON.stringify(validateState(JSON.parse(stored)))){
    warning('Diary changed in another tab. Reload before editing.');return;
   }
   controller?.abort();state=validateState(next);stored=ev.newValue;link=next.sync??null;
@@ -947,7 +979,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){
  let newer=false,lastCheck=Date.now(),reloadTimer;
  function applyUpdate(){
   clearTimeout(reloadTimer);
-  if(!newer||document.hidden||dialog.open||!saveOK||!navigator.onLine)return;
+  if(!newer||document.hidden||modalOpen()||!saveOK||!navigator.onLine)return;
   if(controller||!$('#toast').hidden||document.querySelector('.diary-card.dragging')){
    reloadTimer=setTimeout(applyUpdate,1500);return;
   }
@@ -955,7 +987,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){
    const saved=stored?validateState(JSON.parse(stored)):blank();
    if(JSON.stringify(saved)!==JSON.stringify(state))return;
   }catch{return}
-  location.reload();
+  reloadPage();
  }
  function checkVersion(){
   workers.controller?.postMessage('version');
@@ -967,6 +999,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){
  });
  workers.addEventListener('controllerchange',checkVersion);
  dialog.addEventListener('close',()=>setTimeout(applyUpdate,300));
+ calendarDialog.addEventListener('close',()=>setTimeout(applyUpdate,300));
  workers.register('./sw.js',{updateViaCache:'none'}).then(registration=>{
   checkVersion();
   function check(){
@@ -984,6 +1017,14 @@ if('serviceWorker' in navigator&&window.isSecureContext){
 
 // Display confirmation only after a real reload, not on every app launch.
 const RELOAD_MARKER='food-diary:reload-start';
+function reloadPage(){
+ const root=document.documentElement;
+ if(root.classList.contains('reload-leaving'))return;
+ root.classList.remove('reload-arriving');
+ root.classList.add('reload-leaving');
+ try{sessionStorage.setItem(RELOAD_MARKER,String(Date.now()))}catch{}
+ setTimeout(()=>location.reload(),matchMedia('(prefers-reduced-motion: reduce)').matches?0:185);
+}
 function showReloadFeedback(){
  let requested=false;
  try{
@@ -997,7 +1038,7 @@ function showReloadFeedback(){
  notice.id='reload-feedback';notice.setAttribute('role','status');
  notice.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/></svg><span>Reloaded</span>';
  document.body.append(notice);
- setTimeout(()=>notice.remove(),1650);
+ setTimeout(()=>{notice.remove();document.documentElement?.classList.remove('reload-arriving')},1650);
 }
 showReloadFeedback();
 
@@ -1056,19 +1097,18 @@ function enablePullRefresh(){
   indicator.setAttribute('aria-label','Reloading');
   arrow.style.removeProperty('transform');
   arrow.style.opacity=1;
-  try{sessionStorage.setItem(RELOAD_MARKER,String(Date.now()))}catch{}
-  setTimeout(()=>location.reload(),reduced.matches?0:125);
+  reloadPage();
  }
  document.addEventListener('touchstart',ev=>{
   cancel();
-  if(busy||dialog.open||scrollY>0||ev.touches.length!==1||window.visualViewport?.scale>1||
+  if(busy||modalOpen()||scrollY>0||ev.touches.length!==1||window.visualViewport?.scale>1||
      ev.target.closest('input,select,textarea,.tabs,.toast'))return;
   const point=ev.touches[0];
   start={x:point.clientX,y:point.clientY,active:false,ready:false};
  },{passive:true});
  document.addEventListener('touchmove',ev=>{
   if(!start)return;
-  if(ev.defaultPrevented||dialog.open||scrollY>0||ev.touches.length!==1)return cancel();
+  if(ev.defaultPrevented||modalOpen()||scrollY>0||ev.touches.length!==1)return cancel();
   const point=ev.touches[0],dx=Math.abs(point.clientX-start.x),dy=point.clientY-start.y;
   if(!start.active&&Math.max(dx,Math.abs(dy))<7)return;
   if(dy<=0||dy<dx*1.05)return cancel();
@@ -1097,7 +1137,7 @@ function enablePullRefresh(){
  document.addEventListener('touchend',ev=>{
   if(!start?.active)return cancel();
   if(ev.cancelable)ev.preventDefault();
-  if(!start.ready||dialog.open||scrollY>0)return cancel();
+  if(!start.ready||modalOpen()||scrollY>0)return cancel();
   start=null;
   release();
  },{passive:false});
