@@ -1,5 +1,5 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=46';
-import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=46';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=47';
+import {calendarDays,calendarJump,wheelDate,swipeIntent,swipeCommit,restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,isSlice,sliceable,nutrients,totals,validateState,recoveryDiary,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,normalizeBarcode,lookupCatalog,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=47';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title'),calendarDialog=$('#calendar-dialog');
 const modalOpen=()=>dialog.open||calendarDialog.open;
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
@@ -20,7 +20,27 @@ function foodDisplay(f){
  const digits=p.label==='g'?2:p.label==='oz'?1:0;
  return {value:fmt(n,digits)+' Cal / '+p.label,detail:p.detail,fallback:p.fallback,calories:fmt(n,digits)+' Cal'};
 }
-function warning(msg){const w=$('#storage-warning');w.hidden=false;w.textContent=msg}
+let diaryWarning='',catalogWarning='';
+// The main page is inert behind a native dialog. Keep the same alert in
+// the frontmost layer, including an independently opened date picker.
+function placeWarning(){
+ const notice=$('#storage-warning');
+ const anchor=calendarDialog.open?$('#calendar-dialog .wheel-header'):dialog.open?$('#modal .modal-top'):$('.shell header');
+ if(notice.previousElementSibling!==anchor)anchor.after(notice);
+}
+function updateWarning(){
+ const notice=$('#storage-warning'),message=diaryWarning||catalogWarning;
+ placeWarning();
+ notice.hidden=!message;
+ if(notice.textContent!==message)notice.textContent=message;
+}
+function warning(msg,kind='diary'){
+ if(kind==='catalog')catalogWarning=msg;else diaryWarning=msg;
+ updateWarning();
+}
+function clearWarning(){diaryWarning='';updateWarning()}
+dialog.addEventListener('close',placeWarning);
+calendarDialog.addEventListener('close',placeWarning);
 let link=null,stored=null,controller=null,syncTimer,statusText='Waiting to sync';
 function syncIndicator(mode=''){
  const button=$('#settings-button');
@@ -449,7 +469,7 @@ function openDatePicker(selected,onSelect){
   const selectedDate=wheelDate(yearWheel.value(),monthWheel.value(),dayWheel.value());
   if(selectedDate)choose(selectedDate);
  };
- calendarDialog.showModal();
+ calendarDialog.showModal();placeWarning();
  monthWheel.set(numbers(1,12).map(item=>({...item,label:dateText(calendarJump(2000,item.value),{month:'long'})})),month);
  dayCount=calendarDays(year,month);dayWheel.set(numbers(1,dayCount),day);
  // Practical year range, extended around unusual existing dates without rendering millennia of rows.
@@ -596,7 +616,7 @@ function modal(t,search=false,targetDate=null){title.textContent=t;dialog.classL
  close.textContent=search?'Done':back?'‹':'×';
  close.setAttribute('aria-label',search?'Done adding foods':back?'Back to search':'Close');
  close.classList.toggle('modal-done',search);
- title.toggleAttribute('autofocus',search);if(!dialog.open)dialog.showModal();else if(search)title.focus({preventScroll:true});else $('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport()}
+ title.toggleAttribute('autofocus',search);if(!dialog.open)dialog.showModal();else if(search)title.focus({preventScroll:true});else $('#close-modal').focus({preventScroll:true});dialog.scrollTop=0;syncViewport();placeWarning()}
 function dismissModal(){
  if(searchSession&&!dialog.classList.contains('search-mode')){
   stopCamera();returnToSearch();
@@ -685,7 +705,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=46');
+  const {decode}=await import('./decoder.mjs?v=47');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
@@ -1111,7 +1131,7 @@ function restoreDiary(next){
  checkpointBeforeRestore();
  persist(verified,null);
  state=verified;saveOK=true;matchCache=null;
- $('#storage-warning').hidden=true;
+ clearWarning();
  render();settings();toast('Backup restored. Previous diary kept on this device.');
 }
 function settings(){
@@ -1172,7 +1192,7 @@ scheduleSync();
 $('#add-any').onclick=openSearch;
 $('#settings-button').onclick=settings;document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
 render();
-fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.')});
+fetch('./foods.json').then(r=>{if(!r.ok)throw Error('Dataset unavailable');return r.json()}).then(d=>{if(!Array.isArray(d)||d.length<10000)throw Error('Incomplete dataset');rows=d;$('.footer-note').hidden=true;if(dialog.open&&$('#search-results'))updateSearch()}).catch(()=>{$('#data-status').textContent='Offline library not loaded';warning('The USDA library could not load. Your existing diary and custom foods still work. Reload when online.','catalog')});
 if('serviceWorker' in navigator&&window.isSecureContext){
  const workers=navigator.serviceWorker;
  const version=Number(new URL(import.meta.url).searchParams.get('v'));

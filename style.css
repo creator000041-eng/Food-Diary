@@ -252,3 +252,6 @@ dialog .toast{pointer-events:none;bottom:calc(74px + env(safe-area-inset-bottom)
 .calorie-history-title{margin-top:28px;padding-top:12px;border-top:1px solid var(--line)}
 .modal-heading{min-width:0;flex:1}
 .modal-context{font-size:.77rem;color:var(--muted);line-height:1.35;margin-top:2px;font-variant-numeric:tabular-nums}
+
+/* Storage errors must remain visible above an open editor or date wheel. */
+dialog > #storage-warning{flex:0 0 auto;font-size:.84rem;padding:9px 11px;margin:3px 0 9px;max-height:min(110px,30dvh);overflow:auto;overscroll-behavior:contain}

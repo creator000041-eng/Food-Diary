@@ -17,7 +17,7 @@ function fixture({raw=JSON.stringify(diary),loaded=diary,saveOK=true,fail=false,
  const localStorage={getItem:k=>changed&&k==='main'?'concurrent tab':values.get(k)??null,
   setItem:(k,v)=>{if(checkpointFails)throw Error('quota');values.set(k,v)}};
  const context={state:loaded,stored:raw,saveOK,link:null,matchCache:null,recoveryDiary,validateState,localStorage,
-  KEY:'main',KEY_RECOVERY:'previous',KEY_RAW_RECOVERY:'raw',render(){},settings(){},toast(){},$:()=>({hidden:false}),
+  KEY:'main',KEY_RECOVERY:'previous',KEY_RAW_RECOVERY:'raw',render(){},settings(){},toast(){},clearWarning(){},$:()=>({hidden:false}),
   persist(next){if(fail)throw Error('storage full');values.set('main',JSON.stringify(next))}};
  vm.createContext(context);vm.runInContext(source,context);
  return {context,values,restore:()=>context.restoreDiary(blank())};
