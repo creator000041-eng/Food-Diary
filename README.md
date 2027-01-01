@@ -176,3 +176,5 @@ are accepted and migrated without losing food records.
 Adding a weigh-in always starts a new entry, even when today already has a reading. Backdated entries retain today’s reading. Existing dates ask before replacement; moving an edited record to another date requires confirmation.
 
 The Weight chart uses a shape-preserving curved line through actual logged measurements, without extrapolation or invented peaks. Range controls directly underneath filter the graph to the past 3 months, 6 months, year or all time. The latest three weigh-ins appear below; Show all reveals the complete list independently of the graph range.
+
+Refreshing the app (including pull-to-refresh and service-worker updates) preserves the selected Diary, History, Weight or My foods tab. The preference is stored on this device only.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
+import {restoreTab,cupReferences,foodFromRow,validFood,nutrients,options,totals,validateState,blank,rankResults,foodHistory,searchLocal,fromFdc,fromOFF,shiftDay,matchBranded,needsBrandedLookup,editDistance,suggestSearch,scoreName,canonicalQuery,portionView,withServingWeight,validDisplayUnit,makeWeight,validWeight,weightGraph,weightValue,weightId,saveWeight,weightRangeStart,filterWeights,weightHistory,weightCurve} from '../core.mjs';
 {
  const a={...fromFdc(JSON.parse(fs.readFileSync('tools/usda-red-vines-fixture.json'))[0]),name:'Test twists'};
  const b={...a,id:'off:12345670',barcode:'12345670'};
@@ -23,6 +23,9 @@ import {cupReferences,foodFromRow,validFood,nutrients,options,totals,validateSta
  assert.equal(searchLocal([],[regular],'example')[0].id,'regular');
  assert.equal(rankResults([{...regular,name:'Apple chips'},{...exact,name:'Apple, raw'}],'apple',history)[0].id,'exact');
 }
+for(const tab of ['diary','history','weight','foods'])assert.equal(restoreTab(tab,'diary'),tab);
+assert.equal(restoreTab('invalid','weight'),'weight');
+assert.equal(restoreTab(null,undefined),'diary');
 const rows=JSON.parse(fs.readFileSync('foods.json','utf8'));
 assert.equal(rows.length,13588);
 assert.ok(rows.every(r=>validFood(foodFromRow(r))));
@@ -194,6 +197,8 @@ assert.ok(css.includes('color-scheme:dark'));
 assert.ok(css.includes('dialog.search-mode[open]'));
 assert.ok(css.includes('#search-scroll{flex:1 1 0;min-height:0;overflow-y:auto'));
 assert.ok(app.includes('visualViewport'));
+assert.ok(app.includes('tab=savedTab()'));
+assert.ok(app.includes('rememberTab(tab)'));
 assert.ok(app.includes("$('#log-weight').onclick=()=>openWeight();"));
 assert.ok(app.includes('search-display-unit'));
 assert.ok(!/['\x22>]\s*kcal\b/i.test(app));

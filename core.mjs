@@ -1,3 +1,5 @@
+// The current view is only a device preference, never diary or sync data.
+export function restoreTab(...candidates){return candidates.find(v=>['diary','history','weight','foods'].includes(v))??'diary'}
 export const MEALS=['Breakfast','Lunch','Dinner','Snacks'];
 export const LABELS=['Calories','Protein','Carbs','Fat'];
 export const LIMIT=100000;

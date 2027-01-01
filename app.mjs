@@ -1,12 +1,16 @@
-import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=30';
-import {MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=30';
+import {exchange,endpoint,credentials,newCode} from './sync.mjs?v=31';
+import {restoreTab,MEALS,LABELS,today,shiftDay,validDate,clean,finite,foodFromRow,validFood,options,estimateCup,isCup,nutrients,totals,validateState,blank,rankResults,foodKey,foodHistory,searchLocal,fromFdc,fromOFF,matchBranded,needsBrandedLookup,suggestSearch,canonicalQuery,scoreName,DISPLAY_UNITS,validDisplayUnit,portionView,withServingWeight,weightValue,makeWeight,weightSeries,weightGraph,saveWeight,WEIGHT_RANGES,filterWeights,weightHistory,weightCurve} from './core.mjs?v=31';
 const $=sel=>document.querySelector(sel), main=$('#main'),dialog=$('#modal'),body=$('#modal-body'),title=$('#modal-title');
 const KEY='food-diary:v1',KEY_API='food-diary:fdc-key',KEY_DISPLAY='food-diary:display-unit',KEY_WEIGHT_UNIT='food-diary:weight-unit',KEY_WEIGHT_RANGE='food-diary:weight-range';
 let weightRange='3m',showAllWeights=false;try{const saved=localStorage.getItem(KEY_WEIGHT_RANGE);if(WEIGHT_RANGES.some(([key])=>key===saved))weightRange=saved}catch{}
 let weightUnit='lb';try{if(localStorage.getItem(KEY_WEIGHT_UNIT)==='kg')weightUnit='kg'}catch{}
 let displayUnit='serving';try{const saved=localStorage.getItem(KEY_DISPLAY);if(validDisplayUnit(saved))displayUnit=saved}catch{}
 const unique=()=>crypto.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-let state=blank(),rows=[],tab='diary',date=today(),selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
+const KEY_TAB='food-diary:active-tab';
+function savedTab(){let current,last;try{current=sessionStorage.getItem(KEY_TAB)}catch{}try{last=localStorage.getItem(KEY_TAB)}catch{}return restoreTab(current,last)}
+let rememberedTab=null;
+function rememberTab(value){if(rememberedTab===value)return;rememberedTab=value;try{sessionStorage.setItem(KEY_TAB,value)}catch{}try{localStorage.setItem(KEY_TAB,value)}catch{}}
+let state=blank(),rows=[],tab=savedTab(),date=today(),selected=null,editing=null,searchText='',onlineResults=[],searchEpoch=0,saveOK=true,toastTimer=0,requestTimes={fdc:[],off:[]},onlineBusy=false,searchTimer=0,searchStatus='',searchCache=new Map();
 const fmt=(n,d=0)=>n===null?'—':new Intl.NumberFormat(undefined,{maximumFractionDigits:d}).format(n), escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setDisplayUnit(mode){if(!validDisplayUnit(mode))return;displayUnit=mode;try{localStorage.setItem(KEY_DISPLAY,mode)}catch{}}
 function displaySelector(id){return '<label class="display-basis" for="'+id+'"><span>Cal per</span><select id="'+id+'">'+DISPLAY_UNITS.map(([key,label])=>'<option value="'+key+'" '+(key===displayUnit?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
@@ -141,6 +145,7 @@ function action(label,fn,cls='secondary'){let b=document.createElement('button')
 function entryLabel(e){return (isCup(e.unit)?fmt(e.qty,3)+' cup'+(e.qty===1?'':'s')+e.unit.slice(5):e.unit.startsWith('1 ')?(e.qty===1?e.unit:fmt(e.qty,2)+' × '+e.unit):fmt(e.qty,2)+' '+e.unit)+(e.food.basis==='100g'&&e.unit!=='Grams'?' · '+fmt(e.qty*e.mult,1)+' g':'')}
 function itemRow(food,sub,value,fn){let b=document.createElement('button');b.type='button';b.className='food-row';let detail=document.createElement('div'),n=document.createElement('div'),s=document.createElement('div'),v=document.createElement('div');n.className='name';n.textContent=food.name;s.className='amount';s.textContent=sub;v.className='value';v.textContent=value;detail.append(n,s);b.append(detail,v);b.onclick=fn;return b}
 function render(){
+ rememberTab(tab);
  document.querySelectorAll('.tabs [data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false')});
  if(tab==='diary')renderDiary();if(tab==='history')renderHistory();if(tab==='foods')renderFoods();if(tab==='weight')renderWeight();
 }
@@ -496,7 +501,7 @@ $('#scan').onclick=async()=>{
   if(stopped||!dialog.open){release(stream);return}
   stream.getVideoTracks()[0].onended=()=>{if(!stopped)stopCamera()};
   video.srcObject=stream;await video.play();
-  const {decode}=await import('./decoder.mjs?v=30');
+  const {decode}=await import('./decoder.mjs?v=31');
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   canvas.height=96;
   function read(){
